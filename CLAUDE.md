@@ -77,6 +77,7 @@ The `test` profile uses an ephemeral Postgres (`postgres_test_for_django`) with 
 docker compose exec djangoapp python manage.py init_db --label v1            # seed QuestionSet from ToxTemp_<label>.json
 docker compose exec djangoapp python manage.py test_llm_endpoints [--save]   # ping every Azure deployment
 docker compose exec djangoapp python manage.py run_evals --experiment X      # evaluation pipeline
+python manage.py publish_question_nanopubs --label v1                        # dry run; see "Question identifiers"
 ```
 
 **Releases**: `python-semantic-release` drives versioning from Conventional Commits on `main`; the version lives in `pyproject.toml:project.version`. Use `feat:`/`fix:`/`docs:` etc. prefixes — commitizen enforces this on `commit-msg`.
@@ -269,6 +270,17 @@ Export artefacts (PDF, DOCX, etc.) are generated on-the-fly using a `tempfile.Te
 ### Export pipeline
 
 `export.py` uses Pandoc (installed in the djangoapp Dockerfile) for PDF/DOCX/HTML/MD/XML; JSON is serialized inline. The trusted Pandoc options live in `Config.EXPORT_MAPPING` (read-only `MappingProxyType`) — adding a new export type means adding entries to both `EXPORT_MAPPING` and `EXPORT_MIME_SUFFIX` and nowhere else.
+
+### Question identifiers (nanopublications)
+
+Each ToxTemp question gets a permanent IRI by being published as a nanopublication: one per term (the question set, each section, each question and sub-question) plus an index, built from `ToxTemp_<label>.json` by `manage.py publish_question_nanopubs`. Only titles and question text are published. Guidance, seed answers and LLM instructions stay in the app (a test checks this), and answers are never published.
+
+* **Dry run by default.** `--publish test` and `--publish live` sign with the maintainer's own key in `~/.nanopub` (their ORCID iD) and need the optional group (`poetry install --with nanopub`). The maintainer runs these two steps, not Claude.
+* **Permanent.** A nanopublication cannot be deleted, and only the key that signed it can supersede or retract it. The key is backed up outside the repo.
+* **The lookup file is the record.** `myocyte/nanopubs_ToxTemp_<label>.live.json` maps a number ("1.1", "1.2a") to its IRI and is committed. An entry is written before it is sent, so a rerun after a failure sends the same signed bytes again and never signs a second one. Never delete the file to start over: that mints new IRIs next to the old ones. Test and live are separate networks with separate files; the test file is gitignored.
+* **A term keeps its IRI.** A corrected version supersedes the old nanopublication and writes the old IRI in full, never a new one. The command does not supersede yet.
+* **Citation.** Krebs et al. 2019 is the source (`prov:wasDerivedFrom` its DOI). The publisher is only `dct:creator` of the nanopublication. Wording that is ours (the set, the section descriptions, the sub-question labels and the questions in `ADAPTED_QUESTIONS`) is also `prov:wasAttributedTo` the publisher, which is how CC BY's "indicate if changes were made" is met. Live publishing is refused until the label has an entry in `ADAPTED_QUESTIONS`.
+* **Shape.** Questions follow the Nanodash template "Defining a new SKOS concept", which allows only type, prefLabel, definition, broader, related, exactMatch and inScheme. Another predicate breaks the template link.
 
 ### User onboarding tour
 
