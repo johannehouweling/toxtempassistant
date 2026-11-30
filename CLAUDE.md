@@ -288,10 +288,6 @@ The UI is Bootstrap 6 (currently `6.0.0-alpha.1`). Class names follow v6: respon
 * **Page CSS goes in `@layer custom { … }`** inside each `<style>` block. Bootstrap 6's styles are in cascade layers and its utilities are not `!important`, so unlayered CSS would beat every utility class.
 * **Forms** render through `{% load bs6 %}` (`toxtempass/templatetags/bs6.py`), which stands in for django-bootstrap5 with the same tag names until a django-bootstrap6 exists. It supports only the options the templates use and raises on anything else.
 
-### Server housekeeping (disk space)
-
-The legacy server once ran out of disk because old images were never removed. After a healthy legacy deploy, `deploy.yml` runs `prune-old-images.sh`, which keeps the deployed tag plus the two newest older versions of each of our images (always at least one, however old) for rollback, then removes dangling images and the build cache.
-
 ## Environment variables
 
 Required for any run (see `.env.dummy` for the full list): `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `AWS_*` (MinIO), the `SMTP_*` settings used by Django email, `SITE_URL` (absolute links in emails) and `DJANGO_ADMINS` (maintainer emails). `USE_POSTGRES=true` switches from SQLite to Postgres; if `USE_POSTGRES=true` and `TESTING=true`, `POSTGRES_HOST` must equal `postgres_test_for_django` (settings.py raises otherwise). Azure AI Foundry credentials (`AZURE_E<n>_ENDPOINT`, `AZURE_E<n>_KEY`) are required for non-test runs.
