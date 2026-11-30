@@ -3,8 +3,8 @@ name: Deploy
 on:
   release:
     types: [published] # fires whenever a new GitHub Release is published
-  # Manual trigger for ad-hoc swarm-side smoke tests without cutting a release.
-  # Always pick an existing tag (image must already be on ghcr.io for this tag).
+  # Manual trigger to redeploy an existing tag, e.g. after editing the .env on
+  # the cluster. The image for that tag must already be on ghcr.io.
   workflow_dispatch:
     inputs:
       tag:
@@ -16,107 +16,10 @@ permissions:
   contents: read
 
 jobs:
-  deploy-legacy:
-    name: Deploy to legacy server
-    # Legacy serves real traffic — only fire on actual releases, never on the
-    # manual workflow_dispatch (which is for swarm-side smoke testing).
-    if: ${{ github.event_name == 'release' }}
-    runs-on: ubuntu-latest
-    environment: legacy-server
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-        with:
-          # we need full history & tags to checkout the correct tag
-          fetch-depth: 0
-          persist-credentials: false # don’t keep the default GITHUB_TOKEN
-          token: ${{ secrets.PA_TOKEN }} # use your Personal Access Token
-
-      - name: Install SSH key
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          echo "${{ secrets.GIT_ACTIONS }}" > ~/.ssh/github_action
-          chmod 600 ~/.ssh/github_action
-
-      - name: Extract tag name and version
-        run: |
-          echo "TAG=${{ github.event.release.tag_name }}" >> $GITHUB_ENV
-          VERSION=$(grep -m1 '^version' pyproject.toml | cut -d '"' -f2)
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Deploy to server
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ vars.REMOTE_SERVER_ADDRESS }}
-          username: ${{ vars.REMOTE_SERVER_USERNAME }}
-          key_path: /home/runner/.ssh/github_action
-          script: |
-            cd "${{ vars.REMOTE_SERVER_PATH }}"
-            # Refresh the working tree to the released tag — we still need the
-            # compose file at the right version; the djangoapp image itself is
-            # pulled from ghcr.io rather than rebuilt on this server.
-            git pull origin main
-            git fetch --tags
-            GIT_TAG="${{ github.event.release.tag_name }}"
-            git checkout "$GIT_TAG"
-            GIT_HASH=$(git rev-parse HEAD)
-            export GIT_HASH GIT_TAG
-            # Pull all registry images (djangoapp, backup, minio_init, plus
-            # the off-the-shelf postgres / minio images), then start without
-            # --build. Every prod service has an `image:` directive now, so
-            # nothing builds on this server.
-            sudo --preserve-env=GIT_HASH,GIT_TAG docker compose --profile prod pull
-            sudo --preserve-env=GIT_HASH,GIT_TAG docker compose --profile prod up -d
-            # connect to default bridge network to allow communication with other containers
-            sudo docker network connect bridge djangoapp 2>/dev/null || true
-            # If remote access to minio console is needed, uncomment the following line
-            # sudo docker network connect bridge minio
-
-            # Wait for the in-container HEALTHCHECK (defined on the djangoapp
-            # service in docker-compose.yml) to report `healthy`. The check
-            # itself is a curl against gunicorn that only passes when Django
-            # actually serves an HTTP response, so reaching `healthy` means the
-            # site is up end-to-end.
-            ready=0
-            deadline=$((SECONDS + 300))
-            while [ "$SECONDS" -lt "$deadline" ]; do
-              status=$(sudo docker inspect --format '{{.State.Health.Status}}' djangoapp 2>/dev/null || echo missing)
-              case "$status" in
-                healthy)
-                  ready=1
-                  echo "djangoapp is healthy."
-                  break
-                  ;;
-                *)
-                  echo "Waiting for djangoapp to become healthy (current: ${status})..."
-                  ;;
-              esac
-              sleep 10
-            done
-
-            if [ "$ready" -ne 1 ]; then
-              echo "djangoapp did not become healthy within 300 seconds."
-              sudo --preserve-env=GIT_HASH,GIT_TAG docker compose --profile prod ps
-              sudo --preserve-env=GIT_HASH,GIT_TAG docker compose --profile prod logs --tail=200 djangoapp
-              exit 1
-            fi
-
-            # The new release is healthy: remove old images so they don't fill the
-            # disk. Keeps this release and the 2 newest older versions (at least 1,
-            # however old) for an instant rollback; see prune-old-images.sh. A
-            # failure here doesn't fail the deploy.
-            sudo bash ./prune-old-images.sh "$GIT_TAG" 2 || echo "Pruning old images failed; the deploy itself succeeded."
-
   deploy-swarm:
     name: Deploy to Swarm cluster
     runs-on: ubuntu-latest
     environment: tgx1-server
-    # On `release` events: swarm is being exercised in parallel with legacy
-    # during cutover, so a swarm failure must not block the workflow (legacy
-    # is still the canonical target). On `workflow_dispatch`: it's a manual
-    # smoke test and we want it to fail loudly so regressions don't sneak by.
-    continue-on-error: ${{ github.event_name == 'release' }}
     steps:
       - name: Resolve target tag
         # Single source of truth for the tag we're deploying — release tag for
@@ -146,7 +49,7 @@ jobs:
       - name: Set up SSH key
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          # Cluster-specific deploy key (distinct from legacy's GIT_ACTIONS).
+          # Deploy key for the cluster manager.
           # Public counterpart must be in ~jhouweling/.ssh/authorized_keys on
           # the manager.
           echo "${{ secrets.TGX1_DEPLOY_KEY }}" > ~/.ssh/id_ed25519

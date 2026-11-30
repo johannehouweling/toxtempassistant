@@ -387,10 +387,7 @@ ls -lR backups/<STAMP>/minio/
 
 ## Production deployment
 
-The app currently runs on **two production targets in parallel** during a migration:
-
-- **Legacy** — single-host `docker compose` on `vhp-1` (`81.169.225.178`), with an external nginx serving HTTPS + `/static/*`. This is the canonical `https://toxtempassistant.vhp4safety.nl` until DNS cuts over.
-- **Swarm** — Docker Swarm on the VHP4Safety Strato cluster (`tgx1`/`tgx2`), with Traefik for ingress + Let's Encrypt and GlusterFS for shared storage. Reachable today only via `/etc/hosts` override; cutover is a DNS-only flip.
+The app runs on Docker Swarm on the VHP4Safety Strato cluster (`tgx1`/`tgx2`), with Traefik for ingress + Let's Encrypt and GlusterFS for shared storage. `https://toxtempassistant.vhp4safety.nl` has pointed there since the cutover on 2026-11-30. The former single-host `docker compose` server (`vhp-1`, `81.169.225.178`) is stopped and keeps its data for a rollback until it is decommissioned.
 
 For everything generic about the cluster — connecting via `ssh tgx1`/`ssh tgx2`, the `/mnt/gluster/docker/<service>/{data,config}/` convention, Traefik label patterns, the HiDrive backup-mirror cron, etc. — see the cluster docs at `/mnt/gluster/documentation/` (read on any swarm node):
 
@@ -401,7 +398,7 @@ For everything generic about the cluster — connecting via `ssh tgx1`/`ssh tgx2
 - `architecture/storage-strategy.md` and `architecture/tls-ha-architecture.md`
 - `services/toxtempassistant.md` — service-registry entry for this app
 
-Outstanding cutover work lives in `docs/cutover.md`.
+The rollback steps and the remaining post-cutover cleanup are tracked in [issue #117](https://github.com/johannehouweling/ToxTempAssistant/issues/117).
 
 ### Service layout (stack `toxtempass`)
 
@@ -443,7 +440,6 @@ git push (feat:/fix:)
                  ├─ matrix builds 3 images (djangoapp + backup + minio_init)
                  └─ release job creates GitHub Release (gates deploy)
                       └─ release-published triggers deploy.yml
-                           ├─ deploy-legacy → SSH to vhp-1, `compose pull && up -d`
                            └─ deploy-swarm  → SSH to tgx1, render with `compose config |
                                               python-strip-profiles | docker stack deploy`
 ```
@@ -453,7 +449,7 @@ Workflow files:
 - `.github/workflows/ci.yml` — tests; skips on bot-commits and on workflow-only/markdown-only pushes
 - `.github/workflows/release.yml` — `semantic-release version`; uses PAT so tag pushes trigger downstream workflows
 - `.github/workflows/publish-image.yml` — matrix builds + GH Release (gates deploy)
-- `.github/workflows/deploy.yml` — `deploy-legacy` (release events only) + `deploy-swarm` (release **and** workflow_dispatch). Both jobs wait for the djangoapp container to report `healthy` (via the in-container `HEALTHCHECK` defined in `docker-compose.yml`, which curls gunicorn end-to-end) before being marked successful. Swarm runs remain non-blocking on release events during cutover, while `workflow_dispatch` runs fail loudly.
+- `.github/workflows/deploy.yml` — `deploy-swarm` (release **and** workflow_dispatch). It waits for the djangoapp task to report `healthy` (via the in-container `HEALTHCHECK` defined in `docker-compose.yml`, which curls gunicorn end-to-end) before being marked successful.
 
 ### `workflow_dispatch` for ad-hoc swarm deploys
 
@@ -463,11 +459,8 @@ Repo → Actions → **Deploy** → Run workflow → branch `main` → tag input
 - Smoke-test deploy.yml changes without cutting a real release
 - Recover from a transient failure
 
-`deploy-legacy` is skipped on dispatch — no risk of accidentally re-deploying legacy.
-
 ### App-specific configuration values
 
-- **GitHub `legacy-server` environment**: vars `REMOTE_SERVER_ADDRESS`/`REMOTE_SERVER_USERNAME`/`REMOTE_SERVER_PATH`, secrets `PA_TOKEN`/`GIT_ACTIONS`.
 - **GitHub `tgx1-server` environment**: vars `TGX1_IP_ADDRESS`/`TGX1_USERNAME`, secret `TGX1_DEPLOY_KEY` (private key whose pubkey is in `/mnt/gluster/ssh-keys/jhouweling/authorized_keys`).
 - **Repo-level `PA_TOKEN`** secret — Personal Access Token with `repo` scope. Used by `release.yml` to push tags so downstream workflows fire.
 
@@ -567,9 +560,8 @@ docker service scale toxtempass_djangoapp=3
 
 ### Known caveats
 
-- **`backup` uses `/var/run/docker.sock`** — single-node-coupled. If `backup` and `postgres_for_django` land on different swarm nodes, `docker exec postgres_for_django` from inside backup won't find postgres. Stopgap: pin both via `node.labels.storage == true` (commented placement blocks already in `docker-stack.yml`). Real fix (post-cutover): refactor `backup.sh` to use TCP (`pg_dump -h postgres_for_django`) and run minio mirror as a sibling task.
 - **GlusterFS POSIX locking quirks** — postgres uses file locks; rare network partitions can produce lock-contention errors. Recovery: scale postgres to 0, wait, scale back to 1.
-- **Compose-vs-stack-deploy compatibility layer** — the `compose config | python-strip-profiles | stack deploy` pipeline papers over schema differences. Intentionally temporary; remove after cutover (see `docs/cutover.md`).
+- **Compose-vs-stack-deploy compatibility layer** — the `compose config | python-strip-profiles | stack deploy` pipeline papers over schema differences. Intentionally temporary; to be removed now that the cutover is done (see [issue #117](https://github.com/johannehouweling/ToxTempAssistant/issues/117)).
 
 ## Workspaces and data ownership
 
