@@ -409,8 +409,21 @@ Five services across `docker-compose.yml` (single-host base) and `docker-stack.y
 | `djangoapp` | `ghcr.io/johannehouweling/toxtempassistant:vX.Y.Z` | 1 | Gunicorn :8000, Traefik-exposed |
 | `postgres_for_django` | `postgres:17-alpine` | 1 | Stateful — single replica on gluster; failover requires storage and fencing safeguards |
 | `minio` | `ghcr.io/johannehouweling/toxtempassistant-minio:vX.Y.Z` | 1 | Single-node FS mode; built from source (MinIO stopped publishing images) |
-| `minio_init` | `ghcr.io/johannehouweling/toxtempassistant-minio-init:vX.Y.Z` | 1 one-shot | Creates bucket / user / policy on each deploy, then exits |
+| `minio_init` | `ghcr.io/johannehouweling/toxtempassistant-minio-init:vX.Y.Z` | 1 one-shot | Initializes bucket / user / policy, then exits; nonzero exits are retried |
 | `backup` | `ghcr.io/johannehouweling/toxtempassistant-backup:vX.Y.Z` | 1 | Supercronic; writes to `/mnt/gluster/backups/toxtempassistant/` (cluster cron mirrors that to HiDrive) |
+
+`minio_init` is an ordinary replicated Swarm service with an explicit
+`on-failure` restart policy. A successful task exits and should remain
+`Complete`, so `0/1` running in `docker service ls` is expected. Check its
+history and output with `docker service ps --no-trunc toxtempass_minio_init`
+and `docker service logs toxtempass_minio_init`. To rerun initialization after
+resetting MinIO or when a deployment did not change the service spec, use
+`docker service update --force toxtempass_minio_init` on a manager. Update
+failure action is `continue` because Swarm can treat a quick successful exit
+as an early termination; an update completing therefore does not prove init
+succeeded. The init script also suppresses errors for its bucket, user and
+policy commands, so a successful exit alone does not prove initialization
+succeeded; verify the bucket, user and policy separately.
 
 ### Stateful service safety
 

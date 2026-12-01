@@ -142,6 +142,15 @@ services:
     # blocks on `mc alias set` until minio responds, so it's resilient to
     # being scheduled before minio comes up.
     depends_on: !reset null
+    deploy:
+      # Compose's restart: "no" does not set a Swarm restart policy. Explicitly
+      # retry failures but leave a successfully completed task stopped.
+      restart_policy:
+        condition: on-failure
+      # Swarm treats a quick successful exit as early termination while
+      # monitoring an update; don't pause a one-shot service for that reason.
+      update_config:
+        failure_action: continue
 
   backup:
     # See djangoapp's note about !reset — same reason here.
