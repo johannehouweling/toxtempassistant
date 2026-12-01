@@ -113,11 +113,27 @@ services:
 
   postgres_for_django:
     deploy:
+      # One task for the whole swarm, not one per node. Never scale this
+      # standalone database: shared storage is not database replication.
+      mode: replicated
+      replicas: 1
+      update_config:
+        order: stop-first
+      rollback_config:
+        order: stop-first
       restart_policy:
         condition: on-failure
 
   minio:
     deploy:
+      # Standalone MinIO is also a single-writer service, not a distributed
+      # MinIO deployment. stop-first prevents overlap during normal updates.
+      mode: replicated
+      replicas: 1
+      update_config:
+        order: stop-first
+      rollback_config:
+        order: stop-first
       restart_policy:
         condition: on-failure
 

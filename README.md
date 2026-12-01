@@ -407,10 +407,72 @@ Five services across `docker-compose.yml` (single-host base) and `docker-stack.y
 | Service | Image | Replicas | Notes |
 | --- | --- | --- | --- |
 | `djangoapp` | `ghcr.io/johannehouweling/toxtempassistant:vX.Y.Z` | 1 | Gunicorn :8000, Traefik-exposed |
-| `postgres_for_django` | `postgres:17-alpine` | 1 | Stateful — single replica with gluster failover |
+| `postgres_for_django` | `postgres:17-alpine` | 1 | Stateful — single replica on gluster; failover requires storage and fencing safeguards |
 | `minio` | `ghcr.io/johannehouweling/toxtempassistant-minio:vX.Y.Z` | 1 | Single-node FS mode; built from source (MinIO stopped publishing images) |
 | `minio_init` | `ghcr.io/johannehouweling/toxtempassistant-minio-init:vX.Y.Z` | 1 one-shot | Creates bucket / user / policy on each deploy, then exits |
 | `backup` | `ghcr.io/johannehouweling/toxtempassistant-backup:vX.Y.Z` | 1 | Supercronic; writes to `/mnt/gluster/backups/toxtempassistant/` (cluster cron mirrors that to HiDrive) |
+
+### Stateful service safety
+
+Postgres and MinIO use Swarm's **replicated** mode with one desired task each
+across the entire swarm, not one per node. Normal updates and rollbacks stop the
+old task before starting its replacement. Do not scale either service above one:
+Postgres is not configured for replication, and MinIO runs in standalone mode.
+These settings apply on the next stack deployment; manual service updates can
+change the live configuration.
+
+The named volumes use Docker's `local` driver with bind paths under
+`/mnt/gluster`. The driver itself does not share or replicate data: every
+eligible node must have the **same GlusterFS** mounted and healthy at that
+path. A missing mount could expose an empty local directory instead. Verify
+the mount on every eligible node before deployment and after failures; use a
+cluster-level mount check or placement policy to prevent scheduling on nodes
+without it. Verify GlusterFS durability, locking and partition behavior for
+both workloads with the cluster administrators; the configuration alone does
+not establish that it is safe for database or object-store data.
+
+One desired task and `stop-first` do **not** fence a disconnected node. If an
+old task can still write while Swarm starts a replacement elsewhere, concurrent
+writers can corrupt data or diverge across a storage partition. Before allowing
+failover, establish and test a fencing procedure that prevents the old node from
+writing, as well as GlusterFS quorum and recovery behavior. If that cannot be
+guaranteed, prefer manual recovery with the old node fenced over automatic
+failover. Keep tested backups; shared storage is not a backup.
+
+The current stack permits automatic rescheduling to any eligible node; it does
+not enforce these safeguards. As an interim availability trade-off, an operator
+can constrain each service to one verified node (for example,
+`docker service update --constraint-add 'node.hostname==<verified-node>'
+toxtempass_postgres_for_django`, and likewise for `toxtempass_minio`). Verify
+the hostname and mount first. This prevents cross-node rescheduling but is not
+fencing; a failed node will leave the service unavailable, and a stack deploy
+can overwrite manual constraints. Coordinate a durable placement policy with
+the cluster administrators rather than relying on an ad-hoc update.
+
+During recovery, suspend automatic and manual deployments: a stack deploy
+reapplies `replicas: 1` and can restart a service scaled to zero. Confirm all
+old writers are stopped or fenced and storage is healthy before restarting or
+touching data. A manager's desired state alone is not proof of this.
+
+On a swarm manager, inspect the live services (a rendered file alone does not
+prove what is running):
+
+```bash
+docker service ls --filter name=toxtempass_
+docker service inspect toxtempass_postgres_for_django toxtempass_minio \
+  --format '{{.Spec.Name}} mode={{json .Spec.Mode}} update={{json .Spec.UpdateConfig}} rollback={{json .Spec.RollbackConfig}}'
+docker service ps --no-trunc toxtempass_postgres_for_django
+docker service ps --no-trunc toxtempass_minio
+# On every eligible node, confirm the source and filesystem are the expected Gluster mount:
+findmnt -T /mnt/gluster -o TARGET,SOURCE,FSTYPE,OPTIONS
+```
+
+Expect `replicated` with `Replicas:1` and one running task for each service;
+`service ps` also shows historical tasks. Check the nodes themselves when
+investigating a partition, since manager task state cannot prove that an
+unreachable node has stopped writing. Check volume driver options on the node
+running each task with `docker volume inspect toxtempass_db_data` or
+`docker volume inspect toxtempass_minio_blob_data`.
 
 ### App-specific paths on gluster
 
@@ -515,7 +577,7 @@ set -a; source /mnt/gluster/docker/toxtempassistant/config/.env; set +a
 gunzip -c /tmp/restore/$TS/postgres_*.sql.gz | docker run --rm -i --network toxtempass_db_network -e PGPASSWORD="$POSTGRES_PASSWORD" postgres:17-alpine psql -h postgres_for_django -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ```
 
-**Resetting state when creds drift:** postgres / minio only read root credentials on first init. If `.env` changes after the data dirs are populated, auth fails. Wipe and reinit:
+**Resetting state when creds drift:** postgres / minio only read root credentials on first init. If `.env` changes after the data dirs are populated, auth fails. Prefer changing credentials in the running service instead of wiping data. The following is destructive: only use it for an intentional reinitialization with a verified backup and restore plan. Suspend deployments and ensure all writers are stopped or fenced as described above before wiping:
 
 ```bash
 docker service scale toxtempass_postgres_for_django=0
@@ -560,7 +622,7 @@ docker service scale toxtempass_djangoapp=3
 
 ### Known caveats
 
-- **GlusterFS POSIX locking quirks** — postgres uses file locks; rare network partitions can produce lock-contention errors. Recovery: scale postgres to 0, wait, scale back to 1.
+- **GlusterFS and partitions** — do not restart a stateful service after a partition merely by scaling down and up. Follow the fencing and storage checks in Stateful service safety first.
 - **Compose-vs-stack-deploy compatibility layer** — the `compose config | python-strip-profiles | stack deploy` pipeline papers over schema differences. Intentionally temporary; to be removed now that the cutover is done (see [issue #117](https://github.com/johannehouweling/ToxTempAssistant/issues/117)).
 
 ## Workspaces and data ownership
