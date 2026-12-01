@@ -2,6 +2,22 @@
 
 <!-- version list -->
 
+## v3.64.5 (2026-12-01)
+
+### Bug Fixes
+
+- Clarify singleton swarm storage safety
+  ([`fa8ca7a`](https://github.com/johannehouweling/toxtempassistant/commit/fa8ca7ac7cfac7e27b3af093012ebb08768143bd))
+
+- Prevent swarm minio init restart loop
+  ([`c4b14c2`](https://github.com/johannehouweling/toxtempassistant/commit/c4b14c22ebb75db2d68facf12502657011f03a32))
+
+### Continuous Integration
+
+- **deploy**: Stop deploying to the legacy server after the swarm cutover
+  ([`d55efb5`](https://github.com/johannehouweling/toxtempassistant/commit/d55efb5884a14684d5edc3ceca9296a5f440276a))
+
+
 ## v3.64.4 (2026-11-07)
 
 ### Bug Fixes
