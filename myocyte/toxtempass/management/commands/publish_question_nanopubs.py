@@ -1,11 +1,12 @@
-"""Publish the ToxTemp questions as nanopublications, to give each a permanent IRI.
+"""Publish the questions ToxTempAssistant uses as nanopublications.
 
-One nanopublication per term (the question set, each section, each question and
-sub-question) plus an index. Without ``--publish`` nothing is signed or sent.
+Each term (the question set, each section, each question and sub-question) gets
+a persistent IRI such as https://w3id.org/toxtempassistant/questions/v1/5.2 and
+one nanopublication that introduces it, plus an index that is the release.
+Without ``--publish`` nothing is signed or sent.
 
-A nanopublication can never be deleted, and only the key that signed it can
-supersede or retract it. See "Question identifiers" in CLAUDE.md before
-publishing anything to the live network.
+A nanopublication can never be deleted, and a published question set is frozen.
+See "Question identifiers" in CLAUDE.md before publishing to the live network.
 """
 
 import json
@@ -14,7 +15,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from string import ascii_lowercase
 from typing import TYPE_CHECKING, Any
 
 import requests
@@ -23,27 +23,30 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from rdflib import Dataset, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import DCTERMS, FOAF, PROV, RDF, RDFS, SKOS, XSD
 
-from toxtempass import Config
+from toxtempass import Config, question_iris
 
 if TYPE_CHECKING:  # the optional group; only imported when publishing
     from nanopub import Nanopub, Profile
 
 # Stands in for the nanopublication's own IRI until signing replaces it with
-# https://w3id.org/np/RA.../ (so TEMP["1.1"] becomes .../RA.../1.1).
+# https://w3id.org/np/RA... The terms' IRIs are ours and are not touched.
 TEMP = Namespace("http://purl.org/nanopub/temp/np/")
 NPX = Namespace("http://purl.org/nanopub/x/")
 NT = Namespace("https://w3id.org/np/o/ntemplate/")
 
 PAPER = URIRef(Config.reference_toxtemp)
 CC_BY = URIRef("https://creativecommons.org/licenses/by/4.0/")
-# ToxTemp as described by the FAIR Implementation Profile wizard (2025).
-TOXTEMP_FIP = URIRef(
+# ToxTemp itself, as the FIP Wizard recorded it in 2025: the record a FAIR
+# Implementation Profile declares. Our question set points at it and does not
+# stand in for it.
+TOXTEMP_RECORD = URIRef(
     "https://w3id.org/np/RABXCF58P5ZJ6B0IBDUXa-32f6n3jDbrs0Z3ZK5hq1w8Y#ToxTemp"
 )
 
-# Nanodash templates the nanopublications follow, so Nanodash shows them as
-# forms (checked on the network 2026-11-17). A concept made from the first may
+# Nanodash templates the concepts follow, so Nanodash shows them as forms
+# (checked on the network 2026-11-17). A concept made from CONCEPT_TEMPLATE may
 # only carry type, prefLabel, definition, broader, related, exactMatch, inScheme.
+# No template fits the question set, so it has none.
 CONCEPT_TEMPLATE = URIRef(
     "https://w3id.org/np/RAVkBlSMygOmiOpUzCtYTTR15vHQQ9V7bwLvOAfNL17lE"
 )  # "Defining a new SKOS concept"
@@ -72,91 +75,106 @@ PUBINFO_TEMPLATES = (
 # split into separate items here.
 ADAPTED_QUESTIONS: dict[str, frozenset[str]] = {"v1": frozenset({"1.2"})}
 
-_SECTION = re.compile(r"(\d+)\.\s+(\S.*)")
-_QUESTION = re.compile(r"(\d+\.\d+)\s+\S.*")
-
 
 @dataclass(frozen=True)
 class Term:
     """One identifier to mint: the set, a section, a question or a sub-question."""
 
-    key: str  # the IRI's last part and the lookup key: "toxtemp-v1", "1", "1.1", "1.2a"
+    key: str  # "set", or the number: "5", "5.2", "1.2a"; the lookup file's key
     kind: str  # "set", "section", "question" or "subquestion"
     label: str
     definition: str
-    scheme: str | None = None  # key of the set this term belongs to
-    parent: str | None = None  # key of the broader term
+    iri: str
+    scheme_iri: str | None = None  # the question set this term belongs to
+    parent_iri: str | None = None  # the broader term
     adapted: bool = True  # False only for wording taken unchanged from the paper
-    citation: str | None = None  # the set only: the paper, as a readable reference
+    top_concepts: tuple[str, ...] = ()  # the set only: its sections
 
 
 def terms_from(data: dict[str, Any], label: str, adapted: frozenset[str]) -> list[Term]:
     """List the terms of a ToxTemp_<label>.json, each after the terms it points at.
 
-    The keys become permanent, so a title that does not start with its number, or
-    a number used twice, is an error and never a guess.
+    The numbers become identifiers, so a title that does not start with its
+    number, or a number used twice, is an error and never a guess.
     """
-    set_key = f"toxtemp-{label}"
-    terms = [
-        Term(
-            key=set_key,
-            kind="set",
-            label=f"ToxTemp question set {label}",
-            definition=(
-                "The questions of the ToxTemp template for describing cell-based "
-                "toxicological test methods, as numbered and used in "
-                f"ToxTempAssistant (question set {label})."
-            ),
-            citation=data["reference"],
-        )
-    ]
+    scheme = question_iris.iri(label)
+    terms = []
     for section in data["sections"]:
         title = section["title"].strip()
-        number, name = _match(_SECTION, title).groups()
+        number, name = _match(question_iris.SECTION, title).groups()
+        section_iri = question_iris.iri(label, number)
         terms.append(
             Term(
                 key=number,
                 kind="section",
                 label=title,
                 definition=f"Section {number} of the ToxTemp template: {name}.",
-                scheme=set_key,
+                iri=section_iri,
+                scheme_iri=scheme,
             )
         )
         for subsection in section["subsections"]:
             title = subsection["title"].strip()
-            key = _match(_QUESTION, title).group(1)
+            key = _match(question_iris.QUESTION, title).group(1)
             if not key.startswith(f"{number}."):
                 raise ValueError(f"'{title}' is not numbered under section {number}.")
+            question_iri = question_iris.iri(label, key)
             terms.append(
                 Term(
                     key=key,
                     kind="question",
                     label=title,
                     definition=subsection["question"].strip(),
-                    scheme=set_key,
-                    parent=number,
+                    iri=question_iri,
+                    scheme_iri=scheme,
+                    parent_iri=section_iri,
                     adapted=key in adapted,
                 )
             )
-            # Sub-questions have no number in the file; their position is it.
             for position, subquestion in enumerate(subsection.get("subquestions", [])):
-                letter = ascii_lowercase[position]
+                subkey = question_iris.subquestion_key(key, position)
                 terms.append(
                     Term(
-                        key=f"{key}{letter}",
+                        key=subkey,
                         kind="subquestion",
-                        label=f"{title}, sub-question {letter}",
+                        label=f"{title}, sub-question {subkey[-1]}",
                         definition=subquestion["question"].strip(),
-                        scheme=set_key,
-                        parent=key,
+                        iri=question_iris.iri(label, subkey),
+                        scheme_iri=scheme,
+                        parent_iri=question_iri,
                     )
                 )
+    the_set = Term(
+        key="set",
+        kind="set",
+        label=f"ToxTempAssistant question set {label}",
+        definition=_set_definition(adapted, terms),
+        iri=scheme,
+        top_concepts=tuple(t.iri for t in terms if t.kind == "section"),
+    )
+    terms.insert(0, the_set)
     keys = [term.key for term in terms]
     if repeated := sorted({key for key in keys if keys.count(key) > 1}):
         raise ValueError(f"Numbers used more than once: {', '.join(repeated)}.")
     if empty := [term.key for term in terms if not term.definition]:
         raise ValueError(f"No question text for: {', '.join(empty)}.")
     return terms
+
+
+def _set_definition(adapted: frozenset[str], terms: list[Term]) -> str:
+    definition = (
+        "The questions ToxTempAssistant uses to describe cell-based toxicological "
+        "test methods: the questions of the ToxTemp template (Krebs et al., ALTEX "
+        f"2019, {PAPER}), with ToxTemp's own numbering."
+    )
+    if adapted:
+        definition += f" Worded differently from the paper: {', '.join(sorted(adapted))}."
+    if any(t.kind == "subquestion" for t in terms):
+        definition += (
+            " Questions the paper asks together under one number are listed "
+            "separately here, with a letter added to the number."
+        )
+    return definition
 
 
 def _match(pattern: re.Pattern[str], title: str) -> re.Match[str]:
@@ -166,15 +184,13 @@ def _match(pattern: re.Pattern[str], title: str) -> re.Match[str]:
     return found
 
 
-def build_graphs(
-    term: Term, iris: dict[str, str], orcid: URIRef, name: str
-) -> tuple[Graph, Graph, Graph]:
+def build_graphs(term: Term, orcid: URIRef, name: str) -> tuple[Graph, Graph, Graph]:
     """Build a term's assertion, provenance and publication info, unsigned.
 
-    ``iris`` holds the IRIs of the terms published so far. The creation time is
-    left out: the registry wants it fresh, so it is added just before signing.
+    The creation time is left out: the registry wants it fresh, so it is added
+    just before signing.
     """
-    this, node = TEMP[""], TEMP[term.key]
+    this, node = TEMP[""], URIRef(term.iri)
     is_set = term.kind == "set"
     rdf_type = SKOS.ConceptScheme if is_set else SKOS.Concept
 
@@ -183,13 +199,16 @@ def build_graphs(
     assertion.add((node, SKOS.prefLabel, Literal(term.label)))
     assertion.add((node, SKOS.definition, Literal(term.definition)))
     if is_set:
+        # Cited by its DOI, not by the file's reference string, whose page range
+        # is wrong.
         assertion.add((node, DCTERMS.source, PAPER))
-        assertion.add((node, DCTERMS.bibliographicCitation, Literal(term.citation)))
-        assertion.add((node, RDFS.seeAlso, TOXTEMP_FIP))
+        assertion.add((node, DCTERMS.conformsTo, TOXTEMP_RECORD))
+        for section in term.top_concepts:
+            assertion.add((node, SKOS.hasTopConcept, URIRef(section)))
     else:
-        assertion.add((node, SKOS.inScheme, URIRef(iris[term.scheme])))
-        if term.parent:
-            assertion.add((node, SKOS.broader, URIRef(iris[term.parent])))
+        assertion.add((node, SKOS.inScheme, URIRef(term.scheme_iri)))
+        if term.parent_iri:
+            assertion.add((node, SKOS.broader, URIRef(term.parent_iri)))
 
     # The paper's authors wrote the questions; the publisher is named only for
     # wording that is not theirs.
@@ -205,7 +224,7 @@ def build_graphs(
     pubinfo.add((this, NPX.introduces, node))
     pubinfo.add((this, NPX.hasNanopubType, rdf_type))
     pubinfo.add((orcid, FOAF.name, Literal(name)))
-    if not is_set:  # no template on the network fits a concept scheme
+    if not is_set:
         pubinfo.add((this, NT.wasCreatedFromTemplate, CONCEPT_TEMPLATE))
         pubinfo.add(
             (
@@ -219,6 +238,68 @@ def build_graphs(
     return assertion, provenance, pubinfo
 
 
+def frozen_problems(terms: list[Term], lookup: dict[str, dict]) -> list[str]:
+    """List how these terms differ from what the lookup file says was published.
+
+    A published question set never changes: changed wording, a removed term or,
+    once the release (the index) is out, an added term belong in a new version.
+    """
+    published = {key: entry for key, entry in lookup.items() if key != "index"}
+    keys = {term.key for term in terms}
+    problems = [
+        f"{term.key} is worded differently"
+        for term in terms
+        if term.key in published
+        and (published[term.key].get("label"), published[term.key].get("definition"))
+        != (term.label, term.definition)
+    ]
+    problems += [f"{key} is gone" for key in published if key not in keys]
+    if "index" in lookup:
+        problems += [f"{term.key} is new" for term in terms if term.key not in published]
+    return problems
+
+
+def export_problems(terms: list[Term], document: dict[str, Any]) -> list[str]:
+    """List where a ToxTemp exported from the running app differs from these terms.
+
+    For use before publishing. Publishing freezes the wording in the file, and
+    the app only gives a question its IRI while the database holds that wording.
+    """
+    wanted = {term.key: term for term in terms if term.kind != "set"}
+    found: dict[str, tuple[str | None, str | None]] = {}
+    for section in document["sections"]:
+        if number := question_iris.SECTION.fullmatch(section["title"].strip()):
+            found[number.group(1)] = (section["title"].strip(), None)
+        for subsection in section["subsections"]:
+            title = subsection["title"].strip()
+            if not (number := question_iris.QUESTION.fullmatch(title)):
+                continue
+            key = number.group(1)
+            questions = sorted(subsection["questions"], key=lambda q: q["id"])
+            subquestions = [q for q in questions if q["parent_question_id"] is not None]
+            for q in questions:
+                if q["parent_question_id"] is None:
+                    found[key] = (title, q["question_text"].strip())
+            for position, q in enumerate(subquestions):
+                subkey = question_iris.subquestion_key(key, position)
+                found[subkey] = (None, q["question_text"].strip())
+    problems = [f"{key} is not in the export" for key in wanted if key not in found]
+    for key, (label, definition) in found.items():
+        term = wanted.get(key)
+        if term is None:
+            problems.append(f"{key} is in the export but not in the file")
+        elif (
+            (term.kind == "section" and label != term.label)
+            or (
+                term.kind == "question"
+                and (label, definition) != (term.label, term.definition)
+            )
+            or (term.kind == "subquestion" and definition != term.definition)
+        ):
+            problems.append(f"{key} is worded differently in the export")
+    return problems
+
+
 def publish(
     terms: list[Term],
     profile: "Profile",
@@ -227,13 +308,20 @@ def publish(
 ) -> dict[str, dict[str, str]]:
     """Sign and send every term the lookup file does not hold yet, then the index.
 
-    Safe to run again after any failure: nothing is published twice.
+    Safe to run again after any failure: nothing is published twice. Refuses to
+    touch a question set whose published wording or terms have changed.
     """
-    from nanopub import Nanopub, NanopubConf, create_nanopub_index  # optional group
+    lookup = json.loads(lookup_path.read_text()) if lookup_path.exists() else {}
+    if problems := frozen_problems(terms, lookup):
+        raise ValueError(
+            f"A published question set is frozen: {'; '.join(problems)}. "
+            "Put the change in a new question set version."
+        )
+
+    from nanopub import Nanopub, NanopubConf, NanopubIndex  # optional group
 
     conf = NanopubConf(profile=profile, add_pubinfo_generated_time=False)
     orcid = URIRef(profile.orcid_id)
-    lookup = json.loads(lookup_path.read_text()) if lookup_path.exists() else {}
 
     def save() -> None:
         lookup_path.write_text(json.dumps(lookup, indent=2) + "\n")
@@ -247,7 +335,7 @@ def publish(
         # Written down before it is sent. If the answer is lost on the way back,
         # the rerun sends these same bytes again (same hash, so the registry
         # holds one nanopublication) instead of signing a second one, which
-        # would get a new IRI and could never be removed.
+        # would be a second, undeletable version of the same term.
         lookup[key] = {
             **entry,
             "nanopub": signed.source_uri,
@@ -262,28 +350,37 @@ def publish(
     for term in terms:
         if term.key in lookup:
             continue
-        iris = {key: entry["iri"] for key, entry in lookup.items() if "iri" in entry}
-        assertion, provenance, pubinfo = build_graphs(term, iris, orcid, profile.name)
+        assertion, provenance, pubinfo = build_graphs(term, orcid, profile.name)
         pubinfo.add((TEMP[""], DCTERMS.created, _now()))
         signed = Nanopub(
             conf=conf, assertion=assertion, provenance=provenance, pubinfo=pubinfo
         )
         signed.sign()
-        iri = signed.pubinfo.value(URIRef(signed.source_uri), NPX.introduces)
-        send(term.key, signed, iri=str(iri))
+        send(term.key, signed, iri=term.iri, label=term.label, definition=term.definition)
 
     if "index" not in lookup:
-        [index] = create_nanopub_index(
+        the_set, day = terms[0], datetime.now(timezone.utc).date().isoformat()
+        title = f"{the_set.label}, published {day}"
+        # ponytail: one index holds up to 1100 nanopublications; a larger set
+        # needs nanopub's create_nanopub_index, which splits it.
+        index = NanopubIndex(
             conf,
             [lookup[term.key]["nanopub"] for term in terms],
-            title=f"{terms[0].label}: nanopublication index",
+            title=title,
             description=(
-                f"The nanopublications that introduce the {terms[0].label}, "
-                "its sections and its questions."
+                f"The release of the {the_set.label}: the nanopublications of the "
+                "question set, its sections and its questions, in the wording "
+                f"published on {day}."
             ),
             creation_time=str(_now()),
             creators=[profile.orcid_id],
+            see_also=the_set.iri,
         )
+        # The library leaves these out; every other nanopublication here has them.
+        index.pubinfo.add((TEMP[""], RDFS.label, Literal(title)))
+        index.pubinfo.add((TEMP[""], DCTERMS.creator, orcid))
+        index.pubinfo.add((TEMP[""], DCTERMS.license, CC_BY))
+        index.sign()
         send("index", index)
     return lookup
 
@@ -293,14 +390,14 @@ def _now() -> Literal:
     return Literal(now.replace("+00:00", "Z"), datatype=XSD.dateTime)
 
 
-def _trig(term: Term, iris: dict[str, str], orcid: URIRef, name: str) -> str:
+def _trig(term: Term, orcid: URIRef, name: str) -> str:
     """Show a term as the unsigned nanopublication it would become."""
     dataset = Dataset()
     for prefix, namespace in (("sub", TEMP), ("npx", NPX), ("nt", NT)):
         dataset.bind(prefix, namespace)
     parts = zip(
         ("assertion", "provenance", "pubinfo"),
-        build_graphs(term, iris, orcid, name),
+        build_graphs(term, orcid, name),
         strict=True,
     )
     for part, graph in parts:
@@ -324,6 +421,12 @@ class Command(BaseCommand):
             "--label",
             required=True,
             help="Label matching the JSON filename: ToxTemp_<label>.json",
+        )
+        parser.add_argument(
+            "--compare-export",
+            metavar="FILE",
+            help="A ToxTemp downloaded as JSON from the running app. Reports where "
+            "its sections and questions differ from the file, and publishes nothing.",
         )
         parser.add_argument(
             "--publish",
@@ -352,8 +455,20 @@ class Command(BaseCommand):
         except ValueError as error:
             raise CommandError(str(error)) from None
 
+        if options["compare_export"]:
+            document = json.loads(Path(options["compare_export"]).read_text())
+            if problems := export_problems(terms, document):
+                raise CommandError(
+                    f"The export differs from {path.name}:\n" + "\n".join(problems)
+                )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"The export's sections and questions are worded as in {path.name}."
+                )
+            )
+            return
         if not network:
-            self._dry_run(terms)
+            self._dry_run(label, terms)
             return
 
         try:
@@ -392,9 +507,11 @@ class Command(BaseCommand):
             )
             response.raise_for_status()
 
-        lookup_path = settings.BASE_DIR / f"nanopubs_ToxTemp_{label}.{network}.json"
+        lookup_path = question_iris.lookup_path(label, network)
         try:
             lookup = publish(terms, profile, lookup_path, post)
+        except ValueError as error:
+            raise CommandError(str(error)) from None
         except requests.RequestException as error:
             raise CommandError(
                 f"Stopped: {error}\nWhat was published is recorded in "
@@ -403,16 +520,16 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"{len(lookup) - 1} terms and the index are on the {network} "
-                f"network; their IRIs are in {lookup_path.name}."
+                f"network; they are recorded in {lookup_path.name}."
             )
         )
 
-    def _dry_run(self, terms: list[Term]) -> None:
+    def _dry_run(self, label: str, terms: list[Term]) -> None:
         orcid = URIRef("https://orcid.org/0000-0002-1825-0097")  # ORCID's example iD
-        iris = {term.key: f"https://w3id.org/np/RA-DRY-RUN/{term.key}" for term in terms}
         largest = max(
-            sum(map(len, build_graphs(term, iris, orcid, "Dry Run"))) for term in terms
+            sum(map(len, build_graphs(term, orcid, "Dry Run"))) for term in terms
         )
+        self.stdout.write(f"IRIs: {question_iris.iri(label)}/<number>\n")
         for term in terms:
             wording = "our wording" if term.adapted else "from the paper"
             self.stdout.write(f"{term.key:<12}{term.kind:<13}{wording:<16}{term.label}")
@@ -421,4 +538,4 @@ class Command(BaseCommand):
             "(the limit is 1200). Nothing was signed or sent.\n"
         )
         for term in (terms[0], next(t for t in terms if t.kind == "question")):
-            self.stdout.write(_trig(term, iris, orcid, "Dry Run"))
+            self.stdout.write(_trig(term, orcid, "Dry Run"))

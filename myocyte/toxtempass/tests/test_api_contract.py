@@ -17,15 +17,18 @@ import pytest
 import yaml
 from django.http import FileResponse
 from django.urls import get_resolver, resolve, reverse
-from django.utils import timezone
 from jsonschema import Draft202012Validator
 from openapi_spec_validator import validate as validate_openapi
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
+from toxtempass import question_iris
 from toxtempass.models import (
     ApiPdfJob,
     Person,
+    Question,
+    Section,
+    Subsection,
     WorkspaceApiToken,
     WorkspaceInvestigation,
 )
@@ -216,6 +219,44 @@ def fake_pdf():
 
     with patch("toxtempass.api.export_assay_to_file", side_effect=build) as mocked:
         yield mocked
+
+
+def test_detail_with_published_question_iris(client, populated, monkeypatch):
+    """Once a question set is published, its IRIs are in the documented layout."""
+    Section.objects.filter(question_set__label="vcontract").update(title="1. Overview")
+    Subsection.objects.filter(section__question_set__label="vcontract").update(
+        title="1.2 Abstract"
+    )
+    main, sub = Question.objects.filter(
+        subsection__section__question_set__label="vcontract"
+    ).order_by("parent_question_id", "pk")
+    base = "https://w3id.org/toxtempassistant/questions/vcontract"
+    release = {
+        "set": {"iri": base, "label": "ToxTempAssistant question set vcontract"},
+        "1": {"iri": f"{base}/1", "label": "1. Overview"},
+        "1.2": {
+            "iri": f"{base}/1.2",
+            "label": "1.2 Abstract",
+            "definition": main.question_text,
+        },
+        "1.2a": {
+            "iri": f"{base}/1.2a",
+            "label": "1.2 Abstract, sub-question a",
+            "definition": sub.question_text,
+        },
+        "index": {"nanopub": "https://w3id.org/np/RAindex"},
+    }
+    monkeypatch.setattr(question_iris, "release", lambda label: release)
+    url = reverse("api_assay_detail", args=[populated["full"].pk])
+
+    response = client.get(url, **populated["auth"])
+
+    check(response, url)
+    body = response.json()
+    assert body["assay"]["question_set_iri"] == base
+    assert body["sections"][0]["iri"] == f"{base}/1"
+    questions = body["sections"][0]["subsections"][0]["questions"]
+    assert {q["iri"] for q in questions} == {f"{base}/1.2", f"{base}/1.2a"}
 
 
 def test_an_earlier_version_is_served_in_the_documented_layout(client, populated):
