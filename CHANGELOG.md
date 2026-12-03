@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.66.1 (2026-12-03)
+
+### Bug Fixes
+
+- **deploy**: Pin the Postgres image to one digest
+  ([`7931328`](https://github.com/johannehouweling/toxtempassistant/commit/7931328dee0bf813f42d566c12616251a1030c65))
+
+
 ## v3.66.0 (2026-12-03)
 
 ### Build System
