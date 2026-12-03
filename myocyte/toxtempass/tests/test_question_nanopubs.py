@@ -297,7 +297,7 @@ def test_live_is_refused_until_the_file_was_compared_with_the_paper(monkeypatch)
 @pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
 def test_a_rerun_after_a_failure_publishes_nothing_twice(source, tmp_path):
     nanopub = pytest.importorskip("nanopub")
-    profile = nanopub.Profile(orcid_id=str(ORCID), name="Test Person")
+    profile = nanopub.Profile(agent_id=str(ORCID), name="Test Person")
     terms = cmd.terms_from(source, "v1", adapted=frozenset())[:4]
     lookup_path = tmp_path / "lookup.json"
     sent = []

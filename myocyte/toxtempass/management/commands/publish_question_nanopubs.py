@@ -321,7 +321,7 @@ def publish(
     from nanopub import Nanopub, NanopubConf, NanopubIndex  # optional group
 
     conf = NanopubConf(profile=profile, add_pubinfo_generated_time=False)
-    orcid = URIRef(profile.orcid_id)
+    orcid = URIRef(profile.agent_id)
 
     def save() -> None:
         lookup_path.write_text(json.dumps(lookup, indent=2) + "\n")
@@ -373,7 +373,7 @@ def publish(
                 f"published on {day}."
             ),
             creation_time=str(_now()),
-            creators=[profile.orcid_id],
+            creators=[profile.agent_id],
             see_also=the_set.iri,
         )
         # The library leaves these out; every other nanopublication here has them.
@@ -492,7 +492,7 @@ class Command(BaseCommand):
             server = NANOPUB_REGISTRY_URLS[0]
             self.stdout.write(
                 f"This signs {len(terms)} nanopublications and an index as "
-                f"{profile.orcid_id} and publishes them to {server}.\n"
+                f"{profile.agent_id} and publishes them to {server}.\n"
                 "They can never be deleted."
             )
             if input("Type 'publish live' to go ahead: ") != "publish live":

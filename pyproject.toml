@@ -136,7 +136,7 @@ roc-validator = "^0.14.0"
 optional = true
 
 [tool.poetry.group.nanopub.dependencies]
-nanopub = ">=2.2.2,<3"
+nanopub = ">=2.3.0,<3"
 
 [tool.poetry.group.eval]
 optional = true
