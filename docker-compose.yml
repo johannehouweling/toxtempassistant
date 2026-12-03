@@ -3,7 +3,10 @@ services:
   # Database
   postgres_for_django:
     profiles: ["prod"]
-    image: postgres:17-alpine
+    # Pinned to one exact image: with the bare tag, a deploy restarts the database
+    # whenever postgres:17-alpine has moved on. Upgrade on purpose, after a backup,
+    # by replacing the digest (docker buildx imagetools inspect postgres:17-alpine).
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     container_name: postgres_for_django
     restart: unless-stopped
     env_file:
