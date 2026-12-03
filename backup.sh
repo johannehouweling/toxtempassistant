@@ -20,6 +20,10 @@ set -euo pipefail
 #   BACKUP_ROOT         default /work/backups (matches the bind mount)
 #   RETENTION_DAYS      default 14 (BACKUP_RETENTION_DAYS also recognised)
 #   MINIO_BUCKET        default empty → mirror all buckets
+#   BACKUP_PING_URL     requested after a successful backup only. Point it at a
+#                       dead man's switch (e.g. a healthchecks.io check): a night
+#                       without a ping (backup failed, database down, job not
+#                       running) sends the maintainer an alert.
 ###############################################################################
 
 # -------------------- Defaults --------------------
@@ -150,6 +154,11 @@ find "$BACKUP_ROOT" \
 
 log "Backup completed OK."
 log "Output directory: $OUTDIR"
+
+# A failed ping is only logged: the missing ping raises the alert anyway.
+if [[ -n "${BACKUP_PING_URL:-}" ]]; then
+  curl -fsS -m 10 --retry 3 -o /dev/null "$BACKUP_PING_URL" || log "WARNING: backup ping failed"
+fi
 
 ###############################################################################
 # Restore hints:
