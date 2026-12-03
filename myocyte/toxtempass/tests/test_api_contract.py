@@ -227,9 +227,13 @@ def test_detail_with_published_question_iris(client, populated, monkeypatch):
     Subsection.objects.filter(section__question_set__label="vcontract").update(
         title="1.2 Abstract"
     )
-    main, sub = Question.objects.filter(
+    # Picked by their relation, not by sorting: databases disagree on where an
+    # empty parent sorts (SQLite first, PostgreSQL last).
+    questions = Question.objects.filter(
         subsection__section__question_set__label="vcontract"
-    ).order_by("parent_question_id", "pk")
+    )
+    main = questions.get(parent_question=None)
+    sub = questions.get(parent_question=main)
     base = "https://w3id.org/toxtempassistant/questions/vcontract"
     release = {
         "set": {"iri": base, "label": "ToxTempAssistant question set vcontract"},
