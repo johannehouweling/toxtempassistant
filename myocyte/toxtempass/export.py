@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone  # Import timezone utilities
 from django.utils.text import slugify
 
-from toxtempass import Config
+from toxtempass import Config, question_iris
 from toxtempass.models import Answer, Assay, Person, QuestionSet, Section
 from toxtempass.rocrate import build_crate
 from toxtempass.utilities import absolute_url, log_processing_event
@@ -431,9 +431,19 @@ def generate_json_from_assay(
         # Section.objects.all() would also include every other QuestionSet in
         # the DB, whose questions can never match this assay's answers and so
         # would all render as "Answer not found in documents."
+        own_sections = list(
+            Section.objects.filter(question_set_id=question_set_id)
+            .prefetch_related("subsections__questions")
+            .order_by("pk")
+        )
+        # Persistent identifiers, once the question set is published (and only
+        # where the wording here is the published wording).
+        published = question_iris.release(question_set)
+        section_iri, question_iri = question_iris.iris_by_pk(published, own_sections)
         sections = [
             {
                 "id": section.pk,
+                "iri": section_iri[section.pk],
                 "title": section.title,
                 "subsections": [
                     {
@@ -442,6 +452,7 @@ def generate_json_from_assay(
                         "questions": [
                             {
                                 "id": q.pk,
+                                "iri": question_iri[q.pk],
                                 "parent_question_id": q.parent_question_id,
                                 "question_text": q.question_text,
                                 "answering_round": q.answering_round,
@@ -465,9 +476,7 @@ def generate_json_from_assay(
                     for subsection in section.subsections.all()
                 ],
             }
-            for section in Section.objects.filter(question_set_id=question_set_id)
-            .prefetch_related("subsections__questions")
-            .order_by("pk")
+            for section in own_sections
         ]
 
         return {
@@ -529,6 +538,10 @@ def generate_json_from_assay(
                     version.at if version else assay_last_modified(assay)
                 ),
                 "question_set": question_set,
+                "question_set_iri": published["set"]["iri"] if published else None,
+                "question_set_release": (
+                    published["index"]["nanopub"] if published else None
+                ),
                 "completion_time_seconds": (
                     None if version else assay.completion_time_seconds
                 ),
