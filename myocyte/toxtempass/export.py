@@ -18,7 +18,7 @@ from django.utils import timezone  # Import timezone utilities
 from django.utils.text import slugify
 
 from toxtempass import Config
-from toxtempass.models import Answer, Assay, Person, QuestionSet, Section
+from toxtempass.models import Answer, Assay, FileAsset, Person, QuestionSet, Section
 from toxtempass.rocrate import build_crate
 from toxtempass.utilities import absolute_url, log_processing_event
 from toxtempass.versions import (
@@ -748,8 +748,25 @@ def export_assay_to_file(
             landing_url = (
                 request.build_absolute_uri(page) if request else absolute_url(page)
             )
+            # What identifies each stored source file; the files stay with us.
+            # ponytail: matched by file name, the key the answers keep; two stored
+            # files with one name in one ToxTemp would share a checksum entry.
+            files = {
+                Path(asset.original_filename).name: {
+                    key: value
+                    for key, value in (
+                        ("sha256", asset.sha256),
+                        ("contentSize", str(asset.size_bytes or "")),
+                        ("encodingFormat", asset.content_type),
+                    )
+                    if value
+                }
+                for asset in FileAsset.objects.filter(
+                    answers__assay=assay, status=FileAsset.Status.AVAILABLE
+                ).distinct()
+            }
             crate = build_crate(
-                generate_json_from_assay(assay, credited_ids), landing_url
+                generate_json_from_assay(assay, credited_ids), landing_url, files
             )
             with file_path.open("w", encoding="utf-8") as crate_file:
                 json.dump(crate, crate_file, indent=2, ensure_ascii=False)

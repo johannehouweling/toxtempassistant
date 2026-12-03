@@ -12,11 +12,12 @@ from toxtempass.export import (
     generate_json_from_assay,
     get_assay_author_ids,
 )
-from toxtempass.models import Question
+from toxtempass.models import FileAsset, Question
 from toxtempass.rocrate import LICENSE, build_crate
 from toxtempass.tests.fixtures.factories import (
     AnswerFactory,
     AssayFactory,
+    FileAssetFactory,
     PersonFactory,
     QuestionFactory,
 )
@@ -139,13 +140,67 @@ def test_only_accepted_answers(toxtemp):
 
 
 @pytest.mark.django_db
-def test_generation_claimed_only_for_generated_answers(toxtemp):
+def test_provenance_of_generated_answers(toxtemp):
     by_id = _by_id(_crate(toxtemp["assay"]))
-    generation = by_id[by_id["./"]["mentions"]["@id"]]
+    generation = by_id["#answer-generation"]
+    acceptance = by_id["#answer-acceptance"]
+    generated = by_id[f"#answer-{toxtemp['purpose'].id}"]
+    typed = by_id[f"#answer-{toxtemp['target'].id}"]
 
-    # The model's answer and its document; the hand-typed answer is not claimed.
-    assert generation["result"] == {"@id": f"#answer-{toxtemp['purpose'].id}"}
-    assert by_id[generation["object"]["@id"]]["name"] == "protocol.pdf"
+    # PROV-O: every answer was made final by the authors' acceptance.
+    assert {ref["@id"] for ref in by_id["./"]["mentions"]} == {
+        "#answer-acceptance", "#answer-generation",
+    }
+    assert "prov:Activity" in acceptance["@type"]
+    assert acceptance["prov:wasAssociatedWith"] == by_id["./"]["creator"]
+    assert generated["prov:wasGeneratedBy"] == {"@id": "#answer-acceptance"}
+    assert typed["prov:wasGeneratedBy"] == {"@id": "#answer-acceptance"}
+    # The model's answer was derived from its document by the generation, which
+    # used it, was run by ToxTempAssistant and informed the acceptance.
+    source = by_id[generated["wasDerivedFrom"]["@id"]]
+    assert source["name"] == "protocol.pdf"
+    assert generated["prov:wasInfluencedBy"] == {"@id": "#answer-generation"}
+    assert acceptance["prov:wasInformedBy"] == {"@id": "#answer-generation"}
+    assert generation["prov:used"] == {"@id": source["@id"]}
+    agent = by_id[generation["prov:wasAssociatedWith"]["@id"]]
+    assert "prov:SoftwareAgent" in agent["@type"]
+    # The hand-typed answer is not claimed as generated.
+    assert "prov:wasInfluencedBy" not in typed
+    assert "wasDerivedFrom" not in typed
+
+
+@pytest.mark.django_db
+def test_stored_source_files_are_referenced_by_checksum(toxtemp):
+    """A stored file is identified by its SHA-256, never included in the crate."""
+    assay = toxtemp["assay"]
+    answer = assay.answers.get(question=toxtemp["purpose"])
+    answer.files.add(FileAssetFactory(
+        original_filename="protocol.pdf", sha256="ab" * 32, size_bytes=1234,
+    ))
+    response = export_assay_to_file(RequestFactory().get("/"), assay, "rocrate")
+    crate = json.loads(b"".join(response.streaming_content))
+    response.file_to_stream.close()
+
+    source = next(e for e in crate["@graph"] if e.get("name") == "protocol.pdf")
+    assert source["sha256"] == "ab" * 32
+    assert source["contentSize"] == "1234"
+    assert source["encodingFormat"] == "application/pdf"
+    assert validation_issues(crate) == []
+
+
+@pytest.mark.django_db
+def test_withdrawn_files_are_not_read(toxtemp):
+    assay = toxtemp["assay"]
+    answer = assay.answers.get(question=toxtemp["purpose"])
+    answer.files.add(FileAssetFactory(
+        original_filename="protocol.pdf", status=FileAsset.Status.WITHDRAWN,
+    ))
+    response = export_assay_to_file(RequestFactory().get("/"), assay, "rocrate")
+    crate = json.loads(b"".join(response.streaming_content))
+    response.file_to_stream.close()
+
+    source = next(e for e in crate["@graph"] if e.get("name") == "protocol.pdf")
+    assert "sha256" not in source
 
 
 @pytest.mark.django_db
@@ -157,8 +212,9 @@ def test_no_generation_when_every_answer_was_typed():
 
     crate = _crate(assay)
 
-    assert "mentions" not in _by_id(crate)["./"]
+    assert _by_id(crate)["./"]["mentions"] == {"@id": "#answer-acceptance"}
     assert "#answer-generation" not in _by_id(crate)
+    assert "prov:wasInformedBy" not in _by_id(crate)["#answer-acceptance"]
 
 
 @pytest.mark.django_db
