@@ -141,8 +141,9 @@ class TestAssayTableActionColumn:
         # Delete shares the overflow menu with the exports, so it must survive every
         # status — especially error, the usual reason to delete an assay.
         assert "js-delete-link" in rendered
-        assert rendered.count("feedback_export(") == 7
-        assert rendered.count('aria-disabled="true"') == (7 if blocked else 0)
+        assert rendered.count("feedback_export(") == 8
+        assert rendered.count('aria-disabled="true"') == (8 if blocked else 0)
+        assert ">RO-Crate</a>" in rendered
 
 
 @pytest.mark.django_db

@@ -184,8 +184,10 @@ class Config:
     # ── Export control surface ────────────────────────────────────────────────
     # What the app may export: EXPORT_MIME_SUFFIX gives MIME + filename suffix
     # per type, EXPORT_MAPPING gives the trusted Pandoc options. Security-
-    # relevant: adding a new export type means adding an entry here and nowhere
-    # else. MappingProxyType makes the mappings read-only at runtime — `Final`
+    # relevant: a type is allowed only if it has an entry in both. A new type also
+    # needs its branch in export.export_assay_to_file (or a place in
+    # PANDOC_EXPORT_TYPES) and its menu items (answer.html, tables.py).
+    # MappingProxyType makes the mappings read-only at runtime — `Final`
     # and the `Mapping` hint alone only guard rebinding / static-type mistakes,
     # not `Config.EXPORT_MAPPING["pdf"] = (...)` at runtime.
     _mime_type_docx = (
@@ -199,9 +201,15 @@ class Config:
         "json": MappingProxyType({"mime_type": "application/json", "suffix": ".json"}),
         "md": MappingProxyType({"mime_type": "text/markdown", "suffix": ".md"}),
         "tex": MappingProxyType({"mime_type": "application/x-tex", "suffix": ".tex"}),
+        # RO-Crate's name for a crate kept in a single file ("<prefix>-ro-crate-…").
+        "rocrate": MappingProxyType({
+            "mime_type": "application/ld+json",
+            "suffix": "-ro-crate-metadata.json",
+        }),
     })
     EXPORT_MAPPING: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType({
         "json": (),
+        "rocrate": (),
         "md": ("--to=gfm+smart",),
         "pdf": ("--pdf-engine=lualatex", "--standalone"),
         "docx": ("--to=docx+auto_identifiers",),
@@ -209,8 +217,12 @@ class Config:
         "xml": ("--to=docbook",),
         "tex": ("--to=latex", "--standalone"),
     })
-    # Subset of EXPORT_MAPPING types that require Pandoc (JSON is serialized inline).
-    PANDOC_EXPORT_TYPES: Final[frozenset[str]] = frozenset(EXPORT_MAPPING) - {"json"}
+    # Subset of EXPORT_MAPPING types that require Pandoc (JSON and the RO-Crate are
+    # serialized inline).
+    PANDOC_EXPORT_TYPES: Final[frozenset[str]] = frozenset(EXPORT_MAPPING) - {
+        "json",
+        "rocrate",
+    }
     status_error_max_len = 8192
 
     # Legal documents served at /terms/ and /license/: title and the HTML that

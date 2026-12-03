@@ -13,12 +13,14 @@ from zoneinfo import ZoneInfo
 import yaml
 from django.db.models import Count, Min
 from django.http import FileResponse, HttpRequest, JsonResponse
+from django.urls import reverse
 from django.utils import timezone  # Import timezone utilities
 from django.utils.text import slugify
 
 from toxtempass import Config
 from toxtempass.models import Answer, Assay, Person, QuestionSet, Section
-from toxtempass.utilities import log_processing_event
+from toxtempass.rocrate import build_crate
+from toxtempass.utilities import absolute_url, log_processing_event
 from toxtempass.versions import (
     Version,
     answers_as_of,
@@ -736,6 +738,21 @@ def export_assay_to_file(
             export_data = generate_json_from_assay(assay, credited_ids)
             with file_path.open("w", encoding="utf-8") as json_file:
                 json.dump(export_data, json_file, indent=4)
+
+        elif export_type == "rocrate":
+            # A crate leaves the app, so it names people as the API does, never by
+            # email: in the in-app download that is every author with a name.
+            if credited_ids is None:
+                credited_ids = frozenset(get_assay_author_ids(assay))
+            page = reverse("answer_assay_questions", args=[assay.id])
+            landing_url = (
+                request.build_absolute_uri(page) if request else absolute_url(page)
+            )
+            crate = build_crate(
+                generate_json_from_assay(assay, credited_ids), landing_url
+            )
+            with file_path.open("w", encoding="utf-8") as crate_file:
+                json.dump(crate, crate_file, indent=2, ensure_ascii=False)
 
         elif export_type in PANDOC_EXPORT_TYPES:
             # Generate the markdown file
