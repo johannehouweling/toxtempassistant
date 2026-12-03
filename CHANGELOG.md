@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.65.0 (2026-12-03)
+
+### Features
+
+- **export**: Export a ToxTemp as an RO-Crate
+  ([`ec3e6de`](https://github.com/johannehouweling/toxtempassistant/commit/ec3e6dec037201868c95380f7ef43605ec7d587f))
+
+
 ## v3.64.5 (2026-12-01)
 
 ### Bug Fixes
