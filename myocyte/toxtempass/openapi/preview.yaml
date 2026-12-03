@@ -604,6 +604,8 @@ components:
         - submission_date
         - last_modified
         - question_set
+        - question_set_iri
+        - question_set_release
         - completion_time_seconds
         - version
       properties:
@@ -627,6 +629,20 @@ components:
         question_set:
           type: [string, "null"]
           description: Label of the questionnaire version the ToxTemp uses.
+        question_set_iri:
+          type: [string, "null"]
+          format: uri
+          description: |
+            Persistent identifier of that questionnaire version, for example
+            https://w3id.org/toxtempassistant/questions/v1. Null until the version
+            has been published.
+        question_set_release:
+          type: [string, "null"]
+          format: uri
+          description: |
+            The nanopublication index that is the release of that questionnaire
+            version: it fixes the exact published wording of every question. Null
+            until the version has been published.
         completion_time_seconds:
           type: [integer, "null"]
           description: Null in an earlier version, because it is not recorded.
@@ -649,9 +665,16 @@ components:
     Section:
       type: object
       additionalProperties: false
-      required: [id, title, subsections]
+      required: [id, iri, title, subsections]
       properties:
         id: {type: integer}
+        iri:
+          type: [string, "null"]
+          format: uri
+          description: |
+            Persistent identifier of the section, for example
+            https://w3id.org/toxtempassistant/questions/v1/5. Null until its
+            questionnaire version has been published.
         title: {type: string}
         subsections:
           type: array
@@ -671,6 +694,7 @@ components:
       additionalProperties: false
       required:
         - id
+        - iri
         - parent_question_id
         - question_text
         - answering_round
@@ -681,6 +705,15 @@ components:
         - answer
       properties:
         id: {type: integer}
+        iri:
+          type: [string, "null"]
+          format: uri
+          description: |
+            Persistent identifier of the question, for example
+            https://w3id.org/toxtempassistant/questions/v1/5.2, which resolves to
+            the published question. Null until its questionnaire version has been
+            published, and null if the question here is worded differently from
+            the published one.
         parent_question_id:
           type: [integer, "null"]
           description: Set for follow-up questions.

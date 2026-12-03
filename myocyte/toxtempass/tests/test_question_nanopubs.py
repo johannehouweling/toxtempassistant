@@ -1,0 +1,339 @@
+"""The ToxTemp questions as nanopublications: what is built, and what is refused.
+
+Everything here runs offline. Only the signing test signs anything, with a key
+made for the test, and it needs the optional ``nanopub`` group.
+"""
+
+import json
+from dataclasses import replace
+from datetime import datetime, timezone
+from io import StringIO
+
+import pytest
+from django.conf import settings
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from rdflib import Dataset, Literal, URIRef
+from rdflib.namespace import DCTERMS, PROV, RDF, RDFS, SKOS
+
+from toxtempass import Config, question_iris
+from toxtempass.export import generate_json_from_assay
+from toxtempass.management.commands import publish_question_nanopubs as cmd
+from toxtempass.models import Question
+from toxtempass.tests.fixtures.factories import AssayFactory, PersonFactory
+from toxtempass.views import create_questionset_from_json
+
+ORCID = URIRef("https://orcid.org/0000-0002-1825-0097")
+PAPER = URIRef(Config.reference_toxtemp)
+V1 = "https://w3id.org/toxtempassistant/questions/v1"
+
+
+@pytest.fixture(scope="module")
+def source():
+    return json.loads((settings.BASE_DIR / "ToxTemp_v1.json").read_text())
+
+
+@pytest.fixture(scope="module")
+def terms(source):
+    return cmd.terms_from(source, "v1", adapted=frozenset())
+
+
+def graphs(term):
+    return cmd.build_graphs(term, ORCID, "Test Person")
+
+
+def term(terms, key):
+    return next(t for t in terms if t.key == key)
+
+
+def test_v1_gives_one_term_per_set_section_and_question(terms):
+    kinds = [t.kind for t in terms]
+    assert {k: kinds.count(k) for k in set(kinds)} == {
+        "set": 1,
+        "section": 11,
+        "question": 70,
+        "subquestion": 7,
+    }
+    assert len({t.iri for t in terms}) == len(terms)
+
+
+def test_iris_are_the_question_set_version_and_the_number(terms):
+    assert term(terms, "set").iri == V1
+    assert term(terms, "5").iri == f"{V1}/5"
+    assert term(terms, "5.2").iri == f"{V1}/5.2"
+    assert term(terms, "5.10").iri == f"{V1}/5.10"
+    assert [t.key for t in terms if t.key.startswith("1.2")] == [
+        "1.2", "1.2a", "1.2b", "1.2c", "1.2d", "1.2e", "1.2f", "1.2g",
+    ]  # fmt: skip
+    assert term(terms, "1.2c").iri == f"{V1}/1.2c"
+    assert term(terms, "1.2c").parent_iri == f"{V1}/1.2"
+    assert term(terms, "1.2c").label == "1.2 Abstract, sub-question c"
+    assert term(terms, "5.2").label == "5.2 Endpoint(s) of the test method"
+
+
+def test_a_term_is_listed_after_the_terms_it_points_at(terms):
+    seen = set()
+    for t in terms:
+        assert t.parent_iri is None or t.parent_iri in seen
+        seen.add(t.iri)
+
+
+def test_a_title_without_a_number_is_refused():
+    bad = {"reference": "x", "sections": [{"title": "Overview", "subsections": []}]}
+    with pytest.raises(ValueError, match="Overview"):
+        cmd.terms_from(bad, "v1", adapted=frozenset())
+
+
+def test_a_question_carries_only_what_the_concept_template_allows(source, terms):
+    assertion, _, _ = graphs(term(terms, "1.1"))
+    concept = URIRef(f"{V1}/1.1")
+
+    assert set(assertion) == {
+        (concept, RDF.type, SKOS.Concept),
+        (concept, SKOS.prefLabel, Literal("1.1 Descriptive full-text title")),
+        (
+            concept,
+            SKOS.definition,
+            Literal(source["sections"][0]["subsections"][0]["question"].strip()),
+        ),
+        (concept, SKOS.broader, URIRef(f"{V1}/1")),
+        (concept, SKOS.inScheme, URIRef(V1)),
+    }
+
+
+def test_the_set_is_toxtempassistants_question_set_not_toxtemp(source, terms):
+    assertion, _, pubinfo = graphs(term(terms, "set"))
+    scheme, this = URIRef(V1), cmd.TEMP[""]
+
+    assert (scheme, RDF.type, SKOS.ConceptScheme) in assertion
+    assert assertion.value(scheme, SKOS.prefLabel) == Literal(
+        "ToxTempAssistant question set v1"
+    )
+    assert (scheme, DCTERMS.source, PAPER) in assertion
+    # It follows ToxTemp and says so, pointing at the record FIPs declare.
+    assert (scheme, DCTERMS.conformsTo, cmd.TOXTEMP_RECORD) in assertion
+    # It lists its sections, so the set leads to every question.
+    assert set(assertion.objects(scheme, SKOS.hasTopConcept)) == {
+        URIRef(t.iri) for t in terms if t.kind == "section"
+    }
+    # It is not a second ToxTemp in the FIP catalogue.
+    assert not [o for o in assertion.objects() if "fair/fip" in str(o)]
+    assert (this, cmd.NT.wasCreatedFromTemplate, None) not in pubinfo
+    # The file's page range is wrong (685-692; the paper is 682-699), so the
+    # citation goes out as the DOI only.
+    assert not [o for o in assertion.objects() if source["reference"] in str(o)]
+
+
+def test_every_section_and_question_belongs_to_the_set(terms):
+    for t in terms[1:]:
+        assertion, _, _ = graphs(t)
+        assert (URIRef(t.iri), SKOS.inScheme, URIRef(V1)) in assertion
+
+
+def test_every_term_is_derived_from_the_paper(terms):
+    for t in terms:
+        _, provenance, _ = graphs(t)
+        assert (cmd.TEMP.assertion, PROV.wasDerivedFrom, PAPER) in provenance
+
+
+def test_only_our_own_wording_is_attributed_to_the_publisher(source):
+    terms = cmd.terms_from(source, "v1", adapted=frozenset({"2.1"}))
+    ours = {
+        t.key
+        for t in terms
+        if (cmd.TEMP.assertion, PROV.wasAttributedTo, ORCID) in graphs(t)[1]
+    }
+
+    # The set, the sections and the sub-question labels are our wording; a
+    # question is the paper's unless the comparison found it changed.
+    assert ours == {t.key for t in terms if t.kind != "question"} | {"2.1"}
+
+
+def test_pubinfo_introduces_the_term_under_cc_by_as_the_publisher(terms):
+    t = term(terms, "1.1")
+    _, _, pubinfo = graphs(t)
+    this = cmd.TEMP[""]
+
+    assert (this, cmd.NPX.introduces, URIRef(f"{V1}/1.1")) in pubinfo
+    assert (this, DCTERMS.creator, ORCID) in pubinfo
+    assert (this, DCTERMS.license, cmd.CC_BY) in pubinfo
+    assert (this, RDFS.label, Literal(t.label)) in pubinfo
+    assert (this, cmd.NT.wasCreatedFromTemplate, cmd.CONCEPT_TEMPLATE) in pubinfo
+
+
+def test_only_titles_and_question_text_are_published(source, terms):
+    """Guidance, seed answers and LLM instructions stay in the app."""
+    kept_back = ("guidance", "answer", "additional_llm_instruction")
+
+    def held(node):
+        if isinstance(node, dict):
+            yield from (node[k].strip() for k in kept_back if node.get(k, "").strip())
+            for value in node.values():
+                yield from held(value)
+        elif isinstance(node, list):
+            for item in node:
+                yield from held(item)
+
+    private = set(held(source))
+    assert private, "the file is expected to hold guidance texts"
+
+    published = {str(o) for t in terms for g in graphs(t) for o in g.objects()}
+    assert not [text for text in private if any(text in p for p in published)]
+
+
+def test_a_published_set_is_frozen(terms):
+    published = {
+        t.key: {"iri": t.iri, "label": t.label, "definition": t.definition} for t in terms
+    }
+    release = {**published, "index": {"nanopub": "https://w3id.org/np/RA-index"}}
+    assert cmd.frozen_problems(terms, release) == []
+
+    reworded = [
+        t if t.key != "5.2" else replace(t, definition="Something else?") for t in terms
+    ]
+    assert cmd.frozen_problems(reworded, release) == ["5.2 is worded differently"]
+    assert cmd.frozen_problems(terms[:-1], release) == ["11.4 is gone"]
+    extra = [*terms, replace(terms[-1], key="11.5", iri=f"{V1}/11.5")]
+    assert cmd.frozen_problems(extra, release) == ["11.5 is new"]
+    # A run that stopped halfway may still add the terms it had not reached.
+    assert cmd.frozen_problems(extra, published) == []
+
+
+def test_the_questionnaire_file_matches_every_published_release():
+    """Edit a published question set and this fails: make a new version instead."""
+    releases = sorted(settings.BASE_DIR.glob("nanopubs_ToxTemp_*.live.json"))
+    if not releases:
+        pytest.skip("no question set has been published to the live network yet")
+    for path in releases:
+        label = path.name.removeprefix("nanopubs_ToxTemp_").removesuffix(".live.json")
+        data = json.loads((settings.BASE_DIR / f"ToxTemp_{label}.json").read_text())
+        terms = cmd.terms_from(data, label, cmd.ADAPTED_QUESTIONS.get(label, frozenset()))
+        assert cmd.frozen_problems(terms, json.loads(path.read_text())) == [], path.name
+
+
+def test_the_app_and_the_publish_command_number_the_real_questionnaire_alike(
+    db, source, monkeypatch
+):
+    """Seeded by the app's own loader, every section and question finds its IRI."""
+    assay = AssayFactory(question_set=create_questionset_from_json("v1", PersonFactory()))
+    terms = cmd.terms_from(source, "v1", cmd.ADAPTED_QUESTIONS["v1"])
+    release = {
+        t.key: {"iri": t.iri, "label": t.label, "definition": t.definition} for t in terms
+    } | {"index": {"nanopub": "https://w3id.org/np/RA-index"}}
+    monkeypatch.setattr(question_iris, "release", lambda label: release)
+
+    document = generate_json_from_assay(assay)
+
+    iris = [s["iri"] for s in document["sections"]] + [
+        q["iri"]
+        for s in document["sections"]
+        for sub in s["subsections"]
+        for q in sub["questions"]
+    ]
+    assert sorted(iris) == sorted(t.iri for t in terms[1:])
+    assert cmd.export_problems(terms, document) == []
+
+
+def test_an_export_worded_differently_from_the_file_is_reported(db, source):
+    """Run before publishing: publishing freezes the file's wording."""
+    assay = AssayFactory(question_set=create_questionset_from_json("v1", PersonFactory()))
+    terms = cmd.terms_from(source, "v1", cmd.ADAPTED_QUESTIONS["v1"])
+    reworded = Question.objects.get(
+        subsection__title__startswith="5.2 ", parent_question=None
+    )
+    reworded.question_text = "Which endpoints, exactly?"
+    reworded.save()
+
+    problems = cmd.export_problems(terms, generate_json_from_assay(assay))
+
+    assert problems == ["5.2 is worded differently in the export"]
+    assert cmd.export_problems(terms, {"sections": []})[:2] == [
+        "1 is not in the export",
+        "1.1 is not in the export",
+    ]
+
+
+# rdflib's TriG writer warns about its own use of a renamed Dataset method.
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+def test_a_dry_run_lists_every_term_and_sends_nothing(monkeypatch):
+    def no_network(*args, **kwargs):
+        raise AssertionError("a dry run must not reach the network")
+
+    monkeypatch.setattr(cmd.requests, "post", no_network)
+    out = StringIO()
+
+    call_command("publish_question_nanopubs", "--label", "v1", stdout=out)
+
+    assert "89 terms" in out.getvalue()
+    assert "1.2g" in out.getvalue()
+    assert V1 in out.getvalue()
+    assert not list(settings.BASE_DIR.glob("nanopubs_ToxTemp_v1.*.json"))
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+def test_v1_names_1_2_as_the_one_question_reworded_from_the_paper():
+    out = StringIO()
+
+    call_command("publish_question_nanopubs", "--label", "v1", stdout=out)
+
+    rows = [line.split() for line in out.getvalue().splitlines()]
+    reworded = {
+        row[0]: "our wording" in " ".join(row)
+        for row in rows
+        if len(row) > 1 and row[1] == "question"
+    }
+    assert len(reworded) == 70
+    assert [key for key, ours in reworded.items() if ours] == ["1.2"]
+
+
+def test_live_is_refused_until_the_file_was_compared_with_the_paper(monkeypatch):
+    monkeypatch.setattr(cmd, "ADAPTED_QUESTIONS", {})
+
+    with pytest.raises(CommandError, match="compared with the paper"):
+        call_command("publish_question_nanopubs", "--label", "v1", "--publish", "live")
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_a_rerun_after_a_failure_publishes_nothing_twice(source, tmp_path):
+    nanopub = pytest.importorskip("nanopub")
+    profile = nanopub.Profile(agent_id=str(ORCID), name="Test Person")
+    terms = cmd.terms_from(source, "v1", adapted=frozenset())[:4]
+    lookup_path = tmp_path / "lookup.json"
+    sent = []
+
+    def flaky_post(trig):
+        # The third nanopublication is accepted, but the answer never arrives.
+        sent.append(trig)
+        if len(sent) == 3:
+            raise ConnectionError("timeout")
+
+    with pytest.raises(ConnectionError):
+        cmd.publish(terms, profile, lookup_path, flaky_post)
+    cmd.publish(terms, profile, lookup_path, sent.append)
+
+    lookup = json.loads(lookup_path.read_text())
+    assert list(lookup) == [t.key for t in terms] + ["index"]
+    assert not [entry for entry in lookup.values() if "pending" in entry]
+    # 4 terms + 1 index, and the interrupted one sent again unchanged.
+    assert len(sent) == 6
+    assert len(set(sent)) == 5
+    assert sent[3] == sent[2]
+    assert lookup["1.1"] | {"nanopub": None} == {
+        "iri": f"{V1}/1.1",
+        "label": "1.1 Descriptive full-text title",
+        "definition": term(terms, "1.1").definition,
+        "nanopub": None,
+    }
+    assert lookup["1.1"]["nanopub"].startswith("https://w3id.org/np/RA")
+    assert V1 in sent[-1]  # the index points at the set
+    today = datetime.now(timezone.utc).date().isoformat()
+    index = Dataset()
+    index.parse(data=sent[-1], format="trig")
+    release = URIRef(lookup["index"]["nanopub"])
+    about_release = {(p, o) for s, p, o, _ in index.quads((release, None, None, None))}
+    assert (DCTERMS.creator, ORCID) in about_release
+    assert (DCTERMS.license, cmd.CC_BY) in about_release
+    assert [o for p, o in about_release if p == RDFS.label] == [
+        Literal(f"ToxTempAssistant question set v1, published {today}")
+    ]

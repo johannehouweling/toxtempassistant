@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v3.66.0 (2026-12-03)
+
+### Build System
+
+- **nanopubs**: Require nanopub 2.3 and use its agent_id
+  ([`5eaeb2f`](https://github.com/johannehouweling/toxtempassistant/commit/5eaeb2f07a1bd6b155868a95526e55db5e6a2d2d))
+
+### Features
+
+- **nanopubs**: Command to publish the ToxTemp questions as nanopublications
+  ([`fb1dce4`](https://github.com/johannehouweling/toxtempassistant/commit/fb1dce41c0160797517fe8f31afb096c4f986933))
+
+- **nanopubs**: Question IRIs under w3id.org/toxtempassistant, in the export and API
+  ([`6593274`](https://github.com/johannehouweling/toxtempassistant/commit/6593274af718ff90d668204f7facdf028876ad9f))
+
+### Testing
+
+- **api**: Pick the question and its sub-question by relation, not by sort order
+  ([`057e3e6`](https://github.com/johannehouweling/toxtempassistant/commit/057e3e63fc73977221fb238c049eadd682163ed5))
+
+
 ## v3.65.0 (2026-12-03)
 
 ### Features
