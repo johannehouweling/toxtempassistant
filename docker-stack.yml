@@ -113,11 +113,27 @@ services:
 
   postgres_for_django:
     deploy:
+      # One task for the whole swarm, not one per node. Never scale this
+      # standalone database: shared storage is not database replication.
+      mode: replicated
+      replicas: 1
+      update_config:
+        order: stop-first
+      rollback_config:
+        order: stop-first
       restart_policy:
         condition: on-failure
 
   minio:
     deploy:
+      # Standalone MinIO is also a single-writer service, not a distributed
+      # MinIO deployment. stop-first prevents overlap during normal updates.
+      mode: replicated
+      replicas: 1
+      update_config:
+        order: stop-first
+      rollback_config:
+        order: stop-first
       restart_policy:
         condition: on-failure
 
@@ -126,6 +142,15 @@ services:
     # blocks on `mc alias set` until minio responds, so it's resilient to
     # being scheduled before minio comes up.
     depends_on: !reset null
+    deploy:
+      # Compose's restart: "no" does not set a Swarm restart policy. Explicitly
+      # retry failures but leave a successfully completed task stopped.
+      restart_policy:
+        condition: on-failure
+      # Swarm treats a quick successful exit as early termination while
+      # monitoring an update; don't pause a one-shot service for that reason.
+      update_config:
+        failure_action: continue
 
   backup:
     # See djangoapp's note about !reset — same reason here.

@@ -1,0 +1,251 @@
+"""One ToxTemp as an RO-Crate, built with the official library (ro-crate-py).
+
+The crate is built from the export document (``export.generate_json_from_assay``),
+never from the models, so the allowlist, past versions and naming rules carry over.
+Only answers the authors accepted go in; drafts never do.
+
+The ToxTemp's subject is a Bioschemas ``LabProtocol``, the type the ARC and ISA
+RO-Crate profiles use for the planned instructions of a method. Each answered
+question is a schema.org ``Question`` with its ``acceptedAnswer``. Validity is checked
+in the tests with the official validator (rocrate-validator).
+"""
+
+from datetime import datetime
+
+from rocrate.model.contextentity import ContextEntity
+from rocrate.model.person import Person
+from rocrate.rocrate import ROCrate
+
+from toxtempass import Config
+
+# No licence has been granted for ToxTemp content: the authors keep their rights
+# (the ARC profiles' wording). The question text is the template's, CC BY 4.0.
+LICENSE = "ALL RIGHTS RESERVED BY THE AUTHORS"
+LICENSE_DESCRIPTION = (
+    "No licence is granted for this ToxTemp: its authors keep all rights. The "
+    "questions are from Krebs et al. (2019), licensed CC BY 4.0."
+)
+CC_BY_4 = "https://creativecommons.org/licenses/by/4.0/"
+TEMPLATE_TITLE = (
+    "Template for the description of cell-based toxicological test methods to allow "
+    "evaluation and regulatory use of the data"
+)
+KEYWORDS = (
+    "ToxTemp, metadata template, cell-based toxicological test methods, "
+    "New Approach Methodologies"
+)
+
+
+def _seconds(value: str | None) -> str | None:
+    """Return an ISO 8601 timestamp to the second, keeping its UTC offset."""
+    if not value:
+        return None
+    return datetime.fromisoformat(value).replace(microsecond=0).isoformat()
+
+
+def _accepted(document: dict) -> list[tuple[dict, str]]:
+    """Return the questions with an accepted answer and their names, in order.
+
+    A main question is named by its subsection title ("3.2 Overview of …"), a
+    sub-question by its number and letter ("1.2a"), in the order they were created.
+    """
+    named = []
+    for section in document["sections"]:
+        for subsection in section["subsections"]:
+            title = subsection["title"]
+            number = title.split(" ", 1)[0] if title[:1].isdigit() else title
+            questions = sorted(
+                subsection["questions"],
+                key=lambda q: (q["parent_question_id"] is not None, q["id"]),
+            )
+            subs = [q for q in questions if q["parent_question_id"] is not None]
+            for question in questions:
+                answer = question["answer"]
+                if not answer["accepted"] or not (answer["text"] or "").strip():
+                    continue
+                if question["parent_question_id"] is None:
+                    named.append((question, title))
+                else:
+                    index = subs.index(question)
+                    letter = chr(ord("a") + index) if index < 26 else str(index + 1)
+                    named.append((question, f"{number}{letter}"))
+    return named
+
+
+def build_crate(document: dict, landing_url: str) -> dict:
+    """Return the RO-Crate metadata (``ro-crate-metadata.json``) of one ToxTemp.
+
+    ``document`` is the output of ``generate_json_from_assay``; ``landing_url`` is
+    the ToxTemp's page and becomes the crate's identifier.
+    """
+    assay = document["assay"]
+    metadata = document["metadata"]
+    config = metadata["config"]
+
+    crate = ROCrate()
+    # The RO-Crate context has no LabProtocol; the ARC crates add the same term.
+    crate.metadata.extra_terms["LabProtocol"] = "https://bioschemas.org/LabProtocol"
+    crate.name = f"ToxTemp: {assay['title']}"
+    crate.description = (
+        assay["description"] or f"ToxTemp of the test method {assay['title']}."
+    )
+    crate.license = crate.add(ContextEntity(
+        crate,
+        "#license",
+        properties={
+            "@type": "CreativeWork",
+            "name": LICENSE,
+            "description": LICENSE_DESCRIPTION,
+        },
+    ))
+    crate.keywords = KEYWORDS
+    root = crate.root_dataset
+    root["identifier"] = landing_url
+    root["url"] = landing_url
+    for key, value in (
+        ("dateCreated", _seconds(assay["submission_date"])),
+        ("dateModified", _seconds(assay["last_modified"])),
+    ):
+        if value:
+            root[key] = value
+
+    # People in author order. The document only carries an email in the in-app
+    # export, and it is never copied.
+    organizations: dict[str, ContextEntity] = {}
+    creators = []
+    for index, author in enumerate(metadata["authors"], start=1):
+        orcid = (author.get("orcid_id") or "").rsplit("/", 1)[-1]
+        person = Person(
+            crate,
+            f"https://orcid.org/{orcid}" if orcid else f"#person-{index}",
+            properties={"name": author["name"]},
+        )
+        org_name = author.get("organization")
+        if org_name:
+            if org_name not in organizations:
+                organizations[org_name] = crate.add(ContextEntity(
+                    crate,
+                    f"#organization-{len(organizations) + 1}",
+                    properties={"@type": "Organization", "name": org_name},
+                ))
+            person["affiliation"] = organizations[org_name]
+        creators.append(crate.add(person))
+    if creators:
+        crate.creator = creators
+
+    # The questionnaire: accepted answers only.
+    questions = []
+    generated = []  # accepted answers a model wrote first
+    sources: dict[str, ContextEntity] = {}
+    for question, name in _accepted(document):
+        answer = crate.add(ContextEntity(
+            crate,
+            f"#answer-{question['id']}",
+            properties={
+                "@type": "Answer",
+                "name": f"Answer to {name}",
+                "text": question["answer"]["text"],
+            },
+        ))
+        questions.append(crate.add(ContextEntity(
+            crate,
+            f"#question-{question['id']}",
+            properties={
+                "@type": "Question",
+                "name": name,
+                "text": question["question_text"],
+                "acceptedAnswer": answer,
+            },
+        )))
+        # Only a drafting run sets llm_abstained; an answer typed by hand leaves it
+        # None and is not claimed as generated.
+        if question["answer"]["llm_abstained"] is None:
+            continue
+        generated.append(answer)
+        for source in question["answer"]["source_documents"]:
+            if source not in sources:
+                sources[source] = crate.add(ContextEntity(
+                    crate,
+                    f"#source-{len(sources) + 1}",
+                    properties={"@type": "DigitalDocument", "name": source},
+                ))
+    method = crate.add(ContextEntity(
+        crate,
+        "#method",
+        # CreativeWork too, so readers that only know schema.org still read it.
+        properties={"@type": ["CreativeWork", "LabProtocol"], "name": assay["title"]},
+    ))
+    if questions:
+        method["hasPart"] = questions
+    crate.mainEntity = method
+
+    # The template the questions come from, credited as CC BY 4.0 asks.
+    article_id = metadata.get("reference_toxtemp") or Config.reference_toxtemp
+    crate.isBasedOn = crate.add(ContextEntity(
+        crate,
+        article_id,
+        properties={
+            "@type": "ScholarlyArticle",
+            "name": TEMPLATE_TITLE,
+            "headline": TEMPLATE_TITLE,
+            "creditText": "Krebs et al. (2019), ALTEX 36(4), 682–699",
+            "license": crate.add(ContextEntity(
+                crate,
+                CC_BY_4,
+                properties={
+                    "@type": "CreativeWork",
+                    "name": "CC BY 4.0",
+                    "description": "Creative Commons Attribution 4.0 International",
+                },
+            )),
+        },
+    ))
+
+    if generated:
+        root["mentions"] = crate.add(_generation(crate, config, generated, sources))
+    return crate.metadata.generate()
+
+
+def _single(values: list) -> object:
+    """Return one value bare: RO-Crate 1.3 does not write a one-item list."""
+    return values[0] if len(values) == 1 else values
+
+
+def _generation(
+    crate: ROCrate,
+    config: dict,
+    answers: list[ContextEntity],
+    sources: dict[str, ContextEntity],
+) -> ContextEntity:
+    """Return the action that generated ``answers`` before the authors accepted them."""
+    model = config.get("model")
+    by = f"a large language model ({model})" if model != "Not recorded" else (
+        "a large language model"
+    )
+    software_url = config.get("github_repo_url") or "#toxtempassistant"
+    action = ContextEntity(
+        crate,
+        "#answer-generation",
+        properties={
+            "@type": "CreateAction",
+            "name": "Answers generated with ToxTempAssistant",
+            "description": (
+                f"ToxTempAssistant generated these answers with {by} from the source "
+                "documents. The authors accepted them, possibly after editing."
+            ),
+            "instrument": crate.add(ContextEntity(
+                crate,
+                software_url,
+                properties={
+                    "@type": "SoftwareApplication",
+                    "name": "ToxTempAssistant",
+                    "url": software_url,
+                    "version": config.get("version") or "unknown",
+                },
+            )),
+            "result": _single(answers),
+        },
+    )
+    if sources:
+        action["object"] = _single(list(sources.values()))
+    return action

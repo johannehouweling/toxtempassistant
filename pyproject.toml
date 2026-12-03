@@ -1,6 +1,6 @@
 [project]
 name = "toxtempassistant"
-version = "3.64.4"
+version = "3.64.5"
 description = "LLM-based web-app to assist users in drafting ToxTemp, a template for describing in-vitro toxicity test methods in compliance with GD211."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
@@ -76,6 +76,8 @@ dependencies = [
     "pypdf>=6.16.1,<7.0.0",
     "requests>=2.32.4,<3.0.0",
     "requests-toolbelt>=1.0.0,<2.0.0",
+    # The official RO-Crate library (ResearchObject/ro-crate-py): the RO-Crate export.
+    "rocrate>=0.16.0,<0.17.0",
     "setuptools>=83.0.0",
     "sniffio>=1.3.1,<2.0.0",
     "sqlalchemy>=2.0.42,<3.0.0",
@@ -124,6 +126,8 @@ detect-secrets=">=1.5.0,<2.0.0"
 openapi-spec-validator = "^0.9.0"
 jsonschema = "^4.26.0"
 rdflib = ">=7.3,<8"
+# The official RO-Crate validator (crs4/rocrate-validator), used by the RO-Crate tests.
+roc-validator = "^0.14.0"
 
 # Signing and publishing the question nanopublications
 # (manage.py publish_question_nanopubs). A maintainer's one-off, so it stays
