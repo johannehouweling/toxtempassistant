@@ -254,6 +254,7 @@
                 <div class="menu">
                   {% with id=assay.id %}
                   <a class="menu-item" onclick=feedback_export("{{export_json_url}}",{{id}})>JSON</a>
+                  <a class="menu-item" onclick=feedback_export("{% url 'export_assay' assay_id=id export_type='rocrate' %}",{{id}})>RO-Crate</a>
                   <a class="menu-item" onclick=feedback_export("{{export_md_url}}",{{id}})>MD</a>
                   <a class="menu-item" onclick=feedback_export("{{export_pdf_url}}",{{id}})>PDF</a>
                   <a class="menu-item" onclick=feedback_export("{{export_xml_url}}",{{id}})>XML</a>

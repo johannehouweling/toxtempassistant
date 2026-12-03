@@ -133,8 +133,8 @@ class AssayTable(tables.Table):
             <div class="menu">
                 {% comment %}Route exports through feedback_export() so the feedback modal gates them here too — same path the editing page (answer.html) uses; the partial is included once on overview.html. The toggle is never disabled: Delete lives in this menu and must stay reachable for errored/busy/scheduled assays, so only the export items are disabled.{% endcomment %}
                 <h6 class="menu-header">Export</h6>
-                {% for export_type in export_types %}
-                <a class="menu-item{% if record.status in export_blocked %} disabled{% endif %}" {% if record.status in export_blocked %}aria-disabled="true" {% endif %}href="#" onclick="feedback_export('{% url 'export_assay' assay_id=record.id export_type=export_type %}', {{ record.id }}); return false;">{{ export_type|upper }}</a>
+                {% for export_type, label in export_types %}
+                <a class="menu-item{% if record.status in export_blocked %} disabled{% endif %}" {% if record.status in export_blocked %}aria-disabled="true" {% endif %}href="#" onclick="feedback_export('{% url 'export_assay' assay_id=record.id export_type=export_type %}', {{ record.id }}); return false;">{{ label }}</a>
                 {% endfor %}
                 <hr class="menu-divider">
                 <a class="menu-item fg-danger js-delete-link"
@@ -149,7 +149,16 @@ class AssayTable(tables.Table):
         """,
         extra_context={
             "LLMStatus": LLMStatus,
-            "export_types": ("json", "md", "pdf", "xml", "docx", "html", "tex"),
+            "export_types": (
+                ("json", "JSON"),
+                ("rocrate", "RO-Crate"),
+                ("md", "MD"),
+                ("pdf", "PDF"),
+                ("xml", "XML"),
+                ("docx", "DOCX"),
+                ("html", "HTML"),
+                ("tex", "TEX"),
+            ),
             "export_blocked": (LLMStatus.ERROR, LLMStatus.BUSY, LLMStatus.SCHEDULED),
         },
         verbose_name="Actions",
