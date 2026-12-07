@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.66.2 (2026-12-07)
+
+### Bug Fixes
+
+- **frontend**: Serve Bootstrap 6 from CDN
+  ([`f861a5d`](https://github.com/johannehouweling/toxtempassistant/commit/f861a5db5f3c809175c09e971e27bc151a1760a2))
+
+
 ## v3.66.1 (2026-12-03)
 
 ### Bug Fixes
