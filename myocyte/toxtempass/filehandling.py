@@ -23,8 +23,7 @@ from langchain_community.document_loaders import (
 )
 from langchain_core.messages import HumanMessage, SystemMessage
 from PIL import Image
-from pypdf import PdfReader
-from pypdf._page import PageObject
+from pypdf import PageObject, PdfReader
 
 from toxtempass import config
 from toxtempass.llm import get_llm
