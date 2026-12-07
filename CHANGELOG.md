@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.66.4 (2026-12-07)
+
+### Bug Fixes
+
+- **deps**: Update dependencies, drop transitive pins and unneeded caps
+  ([`0bc54f8`](https://github.com/johannehouweling/toxtempassistant/commit/0bc54f821844c645be53fc33eb751d29c70a9c93))
+
+
 ## v3.66.3 (2026-12-07)
 
 ### Bug Fixes
