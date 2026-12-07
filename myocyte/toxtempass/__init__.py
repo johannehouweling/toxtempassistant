@@ -109,7 +109,7 @@ class Config:
     # it CAN fill (Basic/Level 1) and isn't dragged down by the more mature levels
     # it cannot yet complete. ORDER is the readiness gradient; css_class maps to
     # stock Bootstrap contextual colours except "orange" (Level 3), which our
-    # app stylesheet adds as a utility (toxtempass/static/toxtempass/bootstrap-utilities.css). Labels are the DB's level
+    # Bootstrap build adds as a theme colour (scss/bootstrap.scss). Labels are the DB's level
     # names — change the copy here if the official RISK-HUNT3R legend differs.
     RISKHUNT3R_LABEL_ORDER = ("blue", "green", "yellow", "orange", "red")
     RISKHUNT3R_LABEL_META = {
