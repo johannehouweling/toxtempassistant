@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.66.3 (2026-12-07)
+
+### Bug Fixes
+
+- **frontend**: Update Bootstrap 6 to 6.0.0-alpha.2
+  ([`b87af85`](https://github.com/johannehouweling/toxtempassistant/commit/b87af85a7f2cecbda3c77e97a51078998443ac5a))
+
+
 ## v3.66.2 (2026-12-07)
 
 ### Bug Fixes
