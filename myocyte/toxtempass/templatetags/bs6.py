@@ -17,7 +17,7 @@ rendering the wrong markup. Differences from django-bootstrap5:
 * ``bootstrap_button`` writes ``button_class`` as given, without adding ``btn``;
   Bootstrap 6 variants (``btn-solid``, ``btn-outline`` …) are complete classes.
 
-The markup follows Bootstrap 6.0.0-alpha.1 (``.form-field``, ``.check``,
+The markup follows Bootstrap 6.0.0-alpha.2 (``.form-field``, ``.check``,
 ``.switch``, floating label before its control).
 """
 

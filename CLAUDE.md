@@ -306,7 +306,7 @@ Selectors and help text for the in-app tour live in `Config.user_onboarding_help
 
 ### Front end (Bootstrap 6)
 
-The UI is Bootstrap 6 (currently `6.0.0-alpha.1`). Class names follow v6: responsive prefixes (`md:d-none`, `lg:col-4`), colours as `fg-*`/`bg-*`, buttons and badges as a variant plus a theme (`btn-solid theme-primary`), `dialog`/`drawer`/`menu` instead of modal/offcanvas/dropdown, native `<dialog>` and `<details>` markup. The spacing scale differs from v5: `-5` is 1rem, `-3` is .5rem.
+The UI is Bootstrap 6 (currently `6.0.0-alpha.2`). Class names follow v6: responsive prefixes (`md:d-none`, `lg:col-4`), colours as `fg-*`/`bg-*`, buttons and badges as a variant plus a theme (`btn-solid theme-primary`), `dialog`/`drawer`/`menu` instead of modal/offcanvas/dropdown, native `<dialog>` and `<details>` markup. The spacing scale differs from v5: `-5` is 1rem, `-3` is .5rem.
 
 * **CSS is our own build.** `scss/bootstrap.scss` configures Bootstrap's Sass (`@use ... with`) and adds the "orange" theme colour for the RISK-HUNT3R breakdown; `npm run build:css` (from `myocyte/`) compiles it and runs Bootstrap's PostCSS step that adds the `--bs-` prefix, into the committed `toxtempass/static/toxtempass/bootstrap.min.css`. Customise Bootstrap there, not with CSS on top.
 * **JS comes from the CDN** as an ES module, pinned by the import map in `base.html` with its hash; keep its version equal to `package.json`. v6 has no `window.bootstrap`, so a small module in `base.html` sets it for the inline scripts. Modules run after the page is parsed, so inline code may only touch `bootstrap.*` from `DOMContentLoaded` or later.
