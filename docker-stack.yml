@@ -94,6 +94,14 @@ services:
       - data_network
       - core
     deploy:
+      placement:
+        constraints:
+          # RIVM's mail relay accepts only the servers registered with it, by IP
+          # address. This node is not registered: mail sent from it is refused
+          # with "421 4.3.2 Service not available". Remove this constraint once
+          # RIVM has registered its address. A node that joins the cluster later
+          # is allowed here, so have RIVM register it before it joins.
+          - node.hostname != h2895364.stratoserver.net
       restart_policy:
         condition: on-failure
       labels:
