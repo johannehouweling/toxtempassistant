@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v3.67.1 (2026-12-17)
+
+### Bug Fixes
+
+- **email**: Tell old accounts how to delete theirs in the confirmation request
+  ([`431f15b`](https://github.com/johannehouweling/toxtempassistant/commit/431f15b1063639d99f442febd5492708adabe94f))
+
+### Documentation
+
+- Shorten the note on the node rule and two changelog lines
+  ([`ebcfa8e`](https://github.com/johannehouweling/toxtempassistant/commit/ebcfa8e10ab5d175db8f5ef16e1b683d3335d92f))
+
+
 ## v3.67.0 (2026-12-17)
 
 ### Features
