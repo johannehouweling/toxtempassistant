@@ -8,6 +8,14 @@ The ToxTemp's subject is a Bioschemas ``LabProtocol``, the type the ARC and ISA
 RO-Crate profiles use for the planned instructions of a method. Each answered
 question is a schema.org ``Question`` with its ``acceptedAnswer``. Validity is checked
 in the tests with the official validator (rocrate-validator).
+
+Provenance is PROV-O. Every answer ``prov:wasGeneratedBy`` the authors' acceptance
+(an activity associated with the authors as a group: the app does not say which
+author accepted which answer). An answer a model drafted also ``prov:wasDerivedFrom``
+the documents its run had and ``prov:wasInfluencedBy`` the generation, which
+``prov:used`` them; the acceptance ``prov:wasInformedBy`` the generation. The documents
+are referenced, never included (consent covers storage with us only): by name, and
+by SHA-256, size and media type when the file is stored.
 """
 
 from datetime import datetime
@@ -72,12 +80,17 @@ def _accepted(document: dict) -> list[tuple[dict, str]]:
     return named
 
 
-def build_crate(document: dict, landing_url: str) -> dict:
+def build_crate(
+    document: dict, landing_url: str, files: dict[str, dict] | None = None
+) -> dict:
     """Return the RO-Crate metadata (``ro-crate-metadata.json``) of one ToxTemp.
 
     ``document`` is the output of ``generate_json_from_assay``; ``landing_url`` is
-    the ToxTemp's page and becomes the crate's identifier.
+    the ToxTemp's page and becomes the crate's identifier. ``files`` maps a source
+    document's name to what identifies its stored file (``sha256``, ``contentSize``,
+    ``encodingFormat``).
     """
+    files = files or {}
     assay = document["assay"]
     metadata = document["metadata"]
     config = metadata["config"]
@@ -162,13 +175,23 @@ def build_crate(document: dict, landing_url: str) -> dict:
         if question["answer"]["llm_abstained"] is None:
             continue
         generated.append(answer)
+        used = []
         for source in question["answer"]["source_documents"]:
             if source not in sources:
                 sources[source] = crate.add(ContextEntity(
                     crate,
                     f"#source-{len(sources) + 1}",
-                    properties={"@type": "DigitalDocument", "name": source},
+                    properties={
+                        "@type": "DigitalDocument",
+                        "name": source,
+                        **files.get(source, {}),
+                    },
                 ))
+            used.append(sources[source])
+        if used:
+            # The documents the run had in hand; the answer text cites the ones
+            # it drew on, as "(Source: …)".
+            answer["wasDerivedFrom"] = _single(used)
     method = crate.add(ContextEntity(
         crate,
         "#method",
@@ -201,8 +224,33 @@ def build_crate(document: dict, landing_url: str) -> dict:
         },
     ))
 
+    if not questions:
+        return crate.metadata.generate()
+    # The authors made each answer final, possibly after editing a model's draft.
+    acceptance = crate.add(ContextEntity(
+        crate,
+        "#answer-acceptance",
+        properties={
+            "@type": ["AcceptAction", "prov:Activity"],
+            "name": "Answers accepted by the authors",
+            "description": (
+                "The authors accepted these answers, possibly after editing them. "
+                "Which author accepted which answer is not recorded here."
+            ),
+        },
+    ))
+    if creators:
+        acceptance["prov:wasAssociatedWith"] = _single(creators)
+    for question in questions:
+        question["acceptedAnswer"]["prov:wasGeneratedBy"] = acceptance
+    activities = [acceptance]
     if generated:
-        root["mentions"] = crate.add(_generation(crate, config, generated, sources))
+        generation = crate.add(_generation(crate, config, sources))
+        acceptance["prov:wasInformedBy"] = generation
+        for answer in generated:
+            answer["prov:wasInfluencedBy"] = generation
+        activities.append(generation)
+    root["mentions"] = _single(activities)
     return crate.metadata.generate()
 
 
@@ -212,40 +260,36 @@ def _single(values: list) -> object:
 
 
 def _generation(
-    crate: ROCrate,
-    config: dict,
-    answers: list[ContextEntity],
-    sources: dict[str, ContextEntity],
+    crate: ROCrate, config: dict, sources: dict[str, ContextEntity]
 ) -> ContextEntity:
-    """Return the action that generated ``answers`` before the authors accepted them."""
+    """Return the PROV-O activity that generated answers before they were accepted."""
     model = config.get("model")
     by = f"a large language model ({model})" if model != "Not recorded" else (
         "a large language model"
     )
     software_url = config.get("github_repo_url") or "#toxtempassistant"
-    action = ContextEntity(
+    activity = ContextEntity(
         crate,
         "#answer-generation",
         properties={
-            "@type": "CreateAction",
+            "@type": ["CreateAction", "prov:Activity"],
             "name": "Answers generated with ToxTempAssistant",
             "description": (
                 f"ToxTempAssistant generated these answers with {by} from the source "
                 "documents. The authors accepted them, possibly after editing."
             ),
-            "instrument": crate.add(ContextEntity(
+            "prov:wasAssociatedWith": crate.add(ContextEntity(
                 crate,
                 software_url,
                 properties={
-                    "@type": "SoftwareApplication",
+                    "@type": ["SoftwareApplication", "prov:SoftwareAgent"],
                     "name": "ToxTempAssistant",
                     "url": software_url,
                     "version": config.get("version") or "unknown",
                 },
             )),
-            "result": _single(answers),
         },
     )
     if sources:
-        action["object"] = _single(list(sources.values()))
-    return action
+        activity["prov:used"] = _single(list(sources.values()))
+    return activity
