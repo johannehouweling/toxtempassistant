@@ -1,6 +1,8 @@
 import re
 
+import html5lib
 import pytest
+from django.template.loader import render_to_string
 from django.test import RequestFactory
 from django.urls import reverse
 
@@ -144,6 +146,18 @@ class TestAssayTableActionColumn:
         assert rendered.count("feedback_export(") == 8
         assert rendered.count('aria-disabled="true"') == (8 if blocked else 0)
         assert ">RO-Crate</a>" in rendered
+
+
+def test_export_feedback_dialog_keeps_submit_out_of_the_scrolling_body():
+    # Parsed as a browser does: a broken tag inside the body would pull the footer,
+    # and its Submit button, into the scrolling part, out of sight on a laptop.
+    html = render_to_string("toxtempass/answer_extras/feedback_export.html")
+    dom = html5lib.parse(html, namespaceHTMLElements=False)
+    form = dom.find(".//form[@id='feedbackForm']")
+
+    parts = [div.get("class") for div in form.findall("div")]
+
+    assert parts == ["dialog-header", "dialog-body", "dialog-footer"]
 
 
 @pytest.mark.django_db
