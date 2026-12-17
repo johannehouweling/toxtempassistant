@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.67.0 (2026-12-17)
+
+### Features
+
+- **export**: Trace RO-Crate answers to their sources with PROV-O
+  ([`0d100fc`](https://github.com/johannehouweling/toxtempassistant/commit/0d100fcc1d1755c1f55d095251c444417e4668cc))
+
+
 ## v3.66.5 (2026-12-17)
 
 ### Bug Fixes
