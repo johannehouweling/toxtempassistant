@@ -31,5 +31,13 @@
   user menu to link it.
 </p>
 {% endif %}
+{% if existing_account %}
+<p style="margin:0;color:#475569;">
+  No longer using ToxTempAssistant?
+  <a href="{{ signin_url }}" style="color:#0d6efd;">Sign in</a> and open Account in the
+  user menu to delete your account. You can download your ToxTemps there first.
+</p>
+{% else %}
 <p style="margin:0;color:#475569;">If you did not sign up, you can ignore this email.</p>
+{% endif %}
 {% endblock %}

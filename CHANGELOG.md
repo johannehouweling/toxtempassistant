@@ -14,7 +14,7 @@
 
 ### Bug Fixes
 
-- **deploy**: Keep djangoapp off the node the RIVM mail relay refuses
+- **deploy**: Keep djangoapp off the node that cannot send mail
   ([`0fa0f03`](https://github.com/johannehouweling/toxtempassistant/commit/0fa0f03b6d266bbc9bdd2991c1867b93caa60f07))
 
 - **email**: Say when a confirmation link was not sent
@@ -1102,7 +1102,7 @@
 - **deps-dev**: Bump transformers from 5.6.2 to 5.10.1
   ([`36fc7b9`](https://github.com/johannehouweling/toxtempassistant/commit/36fc7b9077c97a6d88ce47f24295812d867453a0))
 
-- **env**: Update email configuration to use RIVM SMTP settings
+- **env**: Update email configuration to use the new SMTP settings
   ([`f7e4b05`](https://github.com/johannehouweling/toxtempassistant/commit/f7e4b050f5ab72e363083a8d26f621fa9b057a5d))
 
 ### Continuous Integration

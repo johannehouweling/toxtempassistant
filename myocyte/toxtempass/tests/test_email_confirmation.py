@@ -314,6 +314,27 @@ def test_confirmation_requests_go_to_each_existing_account_once(
     assert "now asks everyone to confirm" in mail.outbox[0].body
 
 
+def test_old_accounts_learn_how_to_delete_theirs_and_new_signups_do_not(
+    django_capture_on_commit_callbacks,
+):
+    with django_capture_on_commit_callbacks(execute=True):
+        notifications.request_email_confirmation(
+            _unconfirmed(delete_if_unconfirmed=False)
+        )
+        notifications.send_email_confirmation(_unconfirmed())
+
+    request, signup = mail.outbox
+    for message, says, never in (
+        (request, "delete your account", "did not sign up"),
+        (signup, "did not sign up", "delete your account"),
+    ):
+        for text in (message.body, message.alternatives[0][0]):  # text and HTML
+            text = " ".join(text.split())
+            assert says in text
+            assert never not in text
+    assert "download your ToxTemps" in request.body
+
+
 def test_password_reset_confirms_the_address_and_sends_a_notice(
     client, django_capture_on_commit_callbacks
 ):

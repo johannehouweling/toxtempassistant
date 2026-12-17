@@ -412,11 +412,9 @@ Five services across `docker-compose.yml` (single-host base) and `docker-stack.y
 | `minio_init` | `ghcr.io/johannehouweling/toxtempassistant-minio-init:vX.Y.Z` | 1 one-shot | Initializes bucket / user / policy, then exits; nonzero exits are retried |
 | `backup` | `ghcr.io/johannehouweling/toxtempassistant-backup:vX.Y.Z` | 1 | Supercronic; writes to `/mnt/gluster/backups/toxtempassistant/` (cluster cron mirrors that to HiDrive) |
 
-`djangoapp` sends all mail through RIVM's relay, which accepts only the nodes
-registered with it, by IP address. The cluster's third node, `h2895364`, is not
-registered, so `docker-stack.yml` keeps `djangoapp` off it. Mail sent from an
-unregistered node is refused with `421 4.3.2 Service not available`, so have RIVM
-register a new node before it joins. Redeploying an older release, whose
+`docker-stack.yml` keeps `djangoapp` off one node, because the mail relay does
+not accept mail from it. A node that joins the cluster later is allowed, so make
+sure the relay accepts its mail first. Redeploying an older release, whose
 `docker-stack.yml` lacks this rule, drops it.
 
 `minio_init` is an ordinary replicated Swarm service with an explicit
