@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from io import StringIO
+from smtplib import SMTPException
 from unittest.mock import patch
 
 import pytest
@@ -14,8 +15,14 @@ from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
 from toxtempass import Config, notifications, utilities
-from toxtempass.models import EmailLog, Investigation, Person
-from toxtempass.tests.fixtures.factories import InvestigationFactory, PersonFactory
+from toxtempass.models import EmailLog, Investigation, Person, Workspace
+from toxtempass.tests.fixtures.factories import (
+    InvestigationFactory,
+    PersonFactory,
+    WorkspaceFactory,
+    WorkspaceInvestigationFactory,
+    WorkspaceMemberFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -39,6 +46,17 @@ def _email_settings(settings):
 
 def _unconfirmed(**kwargs):
     return PersonFactory(email_confirmed_at=None, **kwargs)
+
+
+def _link_sent(person, days_ago):
+    """Record a confirmation email that went out ``days_ago`` days ago."""
+    EmailLog.objects.create(
+        kind=notifications.EMAIL_CONFIRMATION,
+        user=person,
+        recipient=person.email,
+        status=EmailLog.Status.SENT,
+        sent_at=timezone.now() - timedelta(days=days_ago),
+    )
 
 
 def test_signup_emails_a_confirmation_link_and_not_the_maintainers(
@@ -119,6 +137,66 @@ def test_resending_the_link_is_rate_limited(client, django_capture_on_commit_cal
     assert len(mail.outbox) == 1
 
 
+# Requests are not atomic, so production sends while the view runs. Without the test
+# transaction the send happens inside the view here too.
+@pytest.mark.django_db(transaction=True)
+def test_resend_says_when_the_link_was_not_sent_and_does_not_count_it(client):
+    user = _unconfirmed()
+    client.force_login(user)
+    url = reverse("resend_confirmation_email")
+
+    with patch(
+        "django.core.mail.EmailMessage.send",
+        side_effect=SMTPException("mail server down"),
+    ):
+        failed = client.post(url)
+    assert failed.json()["success"] is False
+
+    # Nothing went out, so asking again is not held back.
+    sent = client.post(url)
+    assert sent.json()["success"] is True
+    assert [message.to for message in mail.outbox] == [[user.email]]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_after_an_outage_only_the_newest_link_goes_out(client):
+    user = _unconfirmed()
+    client.force_login(user)
+    with patch(
+        "django.core.mail.EmailMessage.send",
+        side_effect=SMTPException("mail server down"),
+    ):
+        for _ in range(3):
+            client.post(reverse("resend_confirmation_email"))
+
+    # The mail server is back when the retries come due.
+    notifications.run_email_jobs(now=timezone.now() + timedelta(minutes=6))
+
+    assert [message.to for message in mail.outbox] == [[user.email]]
+
+
+def test_resend_says_when_the_daily_limit_stopped_the_link(
+    client, django_capture_on_commit_callbacks
+):
+    user = _unconfirmed()
+    client.force_login(user)
+    EmailLog.objects.bulk_create(
+        EmailLog(
+            kind=notifications.PASSWORD_CHANGED,
+            user=user,
+            recipient=user.email,
+            status=EmailLog.Status.SENT,
+        )
+        for _ in range(Config._email_max_per_recipient_per_day)
+    )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client.post(reverse("resend_confirmation_email"))
+
+    assert response.json()["success"] is False
+    assert mail.outbox == []
+
+
 def test_resend_does_nothing_for_a_confirmed_address(client):
     client.force_login(PersonFactory())
     response = client.post(reverse("resend_confirmation_email"))
@@ -148,6 +226,9 @@ def test_stale_unconfirmed_signups_are_deleted_and_nothing_else():
     )
     staff = _unconfirmed(date_joined=now - timedelta(days=30), is_staff=True)
     confirmed = PersonFactory(date_joined=now - timedelta(days=30))
+    for person in (stale, existing, staff, confirmed):
+        _link_sent(person, days_ago=8)
+    _link_sent(recent, days_ago=2)
 
     notifications.run_email_jobs(now=now)
 
@@ -155,6 +236,61 @@ def test_stale_unconfirmed_signups_are_deleted_and_nothing_else():
     assert not Investigation.objects.filter(owner_id=stale.pk).exists()
     remaining = set(Person.objects.values_list("pk", flat=True))
     assert {recent.pk, existing.pk, staff.pk, confirmed.pk} <= remaining
+
+
+def test_unconfirmed_signups_get_their_days_from_a_link_that_went_out():
+    """A link that could not be sent deletes nobody; a late one gets the full term."""
+    now = timezone.now()
+    never_reached = _unconfirmed(date_joined=now - timedelta(days=30))
+    EmailLog.objects.create(
+        kind=notifications.EMAIL_CONFIRMATION,
+        user=never_reached,
+        recipient=never_reached.email,
+        status=EmailLog.Status.FAILED,
+        error="mail server down",
+    )
+    # Another kind of email that did go out is not a confirmation link.
+    EmailLog.objects.create(
+        kind=notifications.WORKSPACE_INVITATION,
+        user=never_reached,
+        recipient=never_reached.email,
+        status=EmailLog.Status.SENT,
+        sent_at=now - timedelta(days=8),
+    )
+    reached_lately = _unconfirmed(date_joined=now - timedelta(days=30))
+    _link_sent(reached_lately, days_ago=2)
+
+    notifications.run_email_jobs(now=now)
+
+    kept = Person.objects.filter(pk__in=[never_reached.pk, reached_lately.pk])
+    assert kept.count() == 2
+
+
+def test_stale_signup_who_shares_a_workspace_is_not_deleted():
+    """The cleanup stops where the user's own deletion would: shared workspaces."""
+    now = timezone.now()
+    owner = _unconfirmed(date_joined=now - timedelta(days=8))
+    _link_sent(owner, days_ago=8)
+    workspace = WorkspaceFactory(owner=owner)
+    WorkspaceMemberFactory(workspace=workspace)
+
+    notifications.run_email_jobs(now=now)
+
+    assert Person.objects.filter(pk=owner.pk).exists()
+    assert Workspace.objects.filter(pk=workspace.pk).exists()
+
+
+def test_stale_signup_whose_investigation_is_shared_is_not_deleted():
+    """Colleagues' ToxTemps inside the investigation would go with the account."""
+    now = timezone.now()
+    owner = _unconfirmed(date_joined=now - timedelta(days=8))
+    _link_sent(owner, days_ago=8)
+    investigation = InvestigationFactory(owner=owner)
+    WorkspaceInvestigationFactory(investigation=investigation)  # someone else's
+
+    notifications.run_email_jobs(now=now)
+
+    assert Investigation.objects.filter(pk=investigation.pk).exists()
 
 
 def test_confirmation_requests_go_to_each_existing_account_once(
