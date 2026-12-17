@@ -456,7 +456,7 @@ class Config:
     _email_stuck_sending_minutes: Final[int] = 30
     # How long the link in a confirmation email works.
     _email_confirmation_valid_days: Final[int] = 3
-    # New signups still unconfirmed after this many days are deleted.
+    # Unconfirmed signups are deleted this many days after a confirmation link went out.
     _unconfirmed_account_delete_days: Final[int] = 7
     # Local hour (in _email_timezone) from which the daily beta digest is sent.
     _beta_digest_hour: Final[int] = 8
@@ -516,6 +516,9 @@ class Config:
     _email_confirmation_required_message: Final[str] = (
         "Please confirm your email address before generating drafts. Use the link "
         "in the email we sent you, or request a new one."
+    )
+    _email_not_sent_message: Final[str] = (
+        "We could not send the email just now. Please try again later."
     )
     _rate_limited_message: Final[str] = "Too many attempts. Please try again later."
 

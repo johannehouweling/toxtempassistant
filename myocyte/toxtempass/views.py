@@ -540,7 +540,9 @@ def resend_confirmation_email(request: HttpRequest) -> JsonResponse:
             },
             status=429,
         )
-    notifications.send_email_confirmation(user)
+    if not notifications.send_email_confirmation(user):
+        # Not a 5xx: Django would email the maintainers an error report each time.
+        return JsonResponse({"success": False, "error": config._email_not_sent_message})
     return JsonResponse(
         {"success": True, "message": f"We sent a new link to {user.email}."}
     )

@@ -815,12 +815,32 @@ _BUILDERS: dict[str, Callable[[list[EmailLog]], _Built | str]] = {
 # ── Entry points for views, admin and commands ────────────────────────────────
 
 
-def send_email_confirmation(user: Person) -> EmailLog | None:
-    """Email ``user`` a confirmation link, counting it against their resend limit."""
-    utilities.record_attempt(
-        user, _CONFIRMATION_ATTEMPTS_PREF, config._pw_reset_max_stored
+def send_email_confirmation(user: Person) -> bool:
+    """Email ``user`` a confirmation link; return False if it was not sent.
+
+    Only a link that went out counts against the user's resend limit. Inside an
+    open transaction the send waits for the commit and counts as going out.
+    """
+    # Links still waiting for a retry are replaced, so after an outage one goes
+    # out, and the replaced ones stop counting toward the daily cap.
+    EmailLog.objects.filter(
+        kind=EMAIL_CONFIRMATION, user=user, status=EmailLog.Status.PENDING
+    ).update(
+        status=EmailLog.Status.SKIPPED,
+        error="Replaced by a newer link",
+        updated_at=timezone.now(),
     )
-    return queue_email(EMAIL_CONFIRMATION, user=user)
+    log = queue_email(EMAIL_CONFIRMATION, user=user)  # no dedup key: never None
+    log.refresh_from_db(fields=["status", "attempts"])
+    # Sent, or not tried yet because a transaction is still open.
+    going_out = log.status == EmailLog.Status.SENT or (
+        log.status == EmailLog.Status.PENDING and not log.attempts
+    )
+    if going_out:
+        utilities.record_attempt(
+            user, _CONFIRMATION_ATTEMPTS_PREF, config._pw_reset_max_stored
+        )
+    return going_out
 
 
 def confirmation_resend_wait_seconds(user: Person) -> float:
@@ -1271,10 +1291,13 @@ def _queue_failure_alert(now: datetime) -> None:
 
 
 def _delete_stale_unconfirmed_accounts(now: datetime) -> None:
-    """Delete signups whose address is still unconfirmed after the grace period.
+    """Delete signups that left a confirmation link unused for the grace period.
 
-    Accounts from before email confirmation (``delete_if_unconfirmed`` off) and
-    staff accounts are never deleted.
+    The days count from a link that went out, so a send that fails deletes nobody;
+    mail the server accepted but that never arrived still counts as sent. Accounts
+    no link reached stay until one does. Accounts from before email confirmation
+    (``delete_if_unconfirmed`` off), staff, and anyone whose deletion would reach
+    other people are never deleted.
     """
     cutoff = now - timedelta(days=config._unconfirmed_account_delete_days)
     stale = Person.objects.filter(
@@ -1282,9 +1305,20 @@ def _delete_stale_unconfirmed_accounts(now: datetime) -> None:
         delete_if_unconfirmed=True,
         is_staff=False,
         is_superuser=False,
-        date_joined__lt=cutoff,
-    )
+        date_joined__lt=cutoff,  # never sooner than signup + grace, as before
+        # One call, so all three hold for the same email.
+        email_logs__kind=EMAIL_CONFIRMATION,
+        email_logs__status=EmailLog.Status.SENT,
+        email_logs__sent_at__lt=cutoff,
+    ).distinct()
     for person in stale:
+        # A user deleting their own account is stopped by the first and shown the
+        # second; this job asks nobody, so both keep the account.
+        if (
+            privacy.deletion_blockers(person)
+            or privacy.deletion_summary(person)["shared_investigations"]
+        ):
+            continue
         person_id = person.pk
         try:
             privacy.delete_account(person)
