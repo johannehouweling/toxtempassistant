@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v3.66.5 (2026-12-17)
+
+### Bug Fixes
+
+- **deploy**: Keep djangoapp off the node the RIVM mail relay refuses
+  ([`0fa0f03`](https://github.com/johannehouweling/toxtempassistant/commit/0fa0f03b6d266bbc9bdd2991c1867b93caa60f07))
+
+- **email**: Say when a confirmation link was not sent
+  ([`4b24750`](https://github.com/johannehouweling/toxtempassistant/commit/4b247506c16a0ad6805055b24e986047a8461541))
+
+- **export**: Keep the Submit button of the export feedback dialog in view
+  ([`40217a3`](https://github.com/johannehouweling/toxtempassistant/commit/40217a30b1a653e215d311e0eb3783e7b690e483))
+
+
 ## v3.66.4 (2026-12-07)
 
 ### Bug Fixes
