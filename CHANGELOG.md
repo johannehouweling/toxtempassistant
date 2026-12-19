@@ -2,6 +2,22 @@
 
 <!-- version list -->
 
+## v3.68.0 (2026-12-19)
+
+### Bug Fixes
+
+- **nanopubs**: Keep the set's description true, guard the live run
+  ([`5f2de96`](https://github.com/johannehouweling/toxtempassistant/commit/5f2de96435fe5ca3f8ea8a52fe03b371acfd74c7))
+
+### Features
+
+- **nanopubs**: Publish a first few questions (--only), cite the paper with CiTO
+  ([`fc0c07c`](https://github.com/johannehouweling/toxtempassistant/commit/fc0c07c438f2c818409f4a95995c7c7fc05dbcd7))
+
+- **nanopubs**: Publish question set v1 to the live network
+  ([`d21951f`](https://github.com/johannehouweling/toxtempassistant/commit/d21951fd95edf857d698cabea5c79fe74f0cc812))
+
+
 ## v3.67.2 (2026-12-19)
 
 ### Bug Fixes
