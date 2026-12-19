@@ -25,7 +25,7 @@ import requests
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from rdflib import Dataset, Graph, Literal, Namespace, URIRef
-from rdflib.namespace import DCTERMS, FOAF, PROV, RDF, RDFS, SKOS, XSD
+from rdflib.namespace import DCTERMS, FOAF, OWL, PROV, RDF, RDFS, SKOS, XSD
 
 from toxtempass import Config, question_iris
 
@@ -47,6 +47,9 @@ CC_BY = URIRef("https://creativecommons.org/licenses/by/4.0/")
 TOXTEMP_RECORD = URIRef(
     "https://w3id.org/np/RABXCF58P5ZJ6B0IBDUXa-32f6n3jDbrs0Z3ZK5hq1w8Y#ToxTemp"
 )
+# OECD Guidance Document 211 for describing non-guideline in vitro test methods
+# (OECD 2017, as the ToxTemp paper cites it), which ToxTemp was developed to fulfil.
+OECD_GD211 = URIRef("https://doi.org/10.1787/9789264274730-en")
 
 # Nanodash templates the concepts follow, so Nanodash shows them as forms
 # (checked on the network 2026-11-17). A concept made from CONCEPT_TEMPLATE may
@@ -65,6 +68,10 @@ PUBINFO_TEMPLATES = (
 
 # Asked before a live run whether any IRI of the set is already introduced.
 QUERY_SERVICE = "https://query.knowledgepixels.com/repo/full"
+
+# The question set's name, the same in every version: its version (the label of
+# ToxTemp_<label>.json) is in its IRI and its owl:versionInfo.
+SET_NAME = "ToxTemp question set"
 
 # Per question set: the questions whose wording differs from Krebs et al. 2019.
 # They are attributed to the publisher as well as derived from the paper, which
@@ -98,6 +105,7 @@ class Term:
     parent_iri: str | None = None  # the broader term
     adapted: bool = True  # False only for wording taken unchanged from the paper
     top_concepts: tuple[str, ...] = ()  # the set only: its sections
+    version: str | None = None  # the set only: its version, e.g. "v1"
 
 
 def terms_from(data: dict[str, Any], label: str, adapted: frozenset[str]) -> list[Term]:
@@ -146,7 +154,10 @@ def terms_from(data: dict[str, Any], label: str, adapted: frozenset[str]) -> lis
                     Term(
                         key=subkey,
                         kind="subquestion",
-                        label=f"{title}, sub-question {subkey[-1]}",
+                        # ToxTemp titles none of them, so the label is the
+                        # number and the question itself. Splitting 1.2 into
+                        # lettered items is ours, so each counts as our wording.
+                        label=f"{subkey} {subquestion['question'].strip()}",
                         definition=subquestion["question"].strip(),
                         iri=question_iris.iri(label, subkey),
                         scheme_iri=scheme,
@@ -156,8 +167,9 @@ def terms_from(data: dict[str, Any], label: str, adapted: frozenset[str]) -> lis
     the_set = Term(
         key="set",
         kind="set",
-        label=f"ToxTempAssistant question set {label}",
-        definition=_set_definition(terms),
+        label=SET_NAME,
+        version=label,
+        definition=_set_definition(),
         iri=scheme,
         top_concepts=tuple(t.iri for t in terms if t.kind == "section"),
     )
@@ -170,27 +182,16 @@ def terms_from(data: dict[str, Any], label: str, adapted: frozenset[str]) -> lis
     return terms
 
 
-def _set_definition(terms: list[Term]) -> str:
+def _set_definition() -> str:
     # Published with the first term and frozen from then on, so it states nothing
-    # a later term could contradict: whether a question quotes the paper is said
-    # by that question's own provenance.
-    definition = (
-        "The questions ToxTempAssistant uses to describe cell-based toxicological "
-        "test methods: the questions of the ToxTemp template (Krebs et al., ALTEX "
-        f"2019, {PAPER}), with ToxTemp's own numbering. Each question's provenance "
-        "says whether it quotes the paper or is worded differently."
+    # a later term could contradict.
+    return (
+        f"Questions as cited from the ToxTemp template (Krebs et al., ALTEX 2019, "
+        f"{PAPER}) to "
+        "describe non-guideline cell-based toxicological test methods in line with "
+        f"OECD Guidance Document 211 (GD211, OECD 2017, {OECD_GD211}). Questions are "
+        "used by ToxTempAssistant."
     )
-    by_iri = {t.iri: t for t in terms}
-    split: dict[str, list[str]] = {}
-    for t in terms:
-        if t.kind == "subquestion":
-            split.setdefault(by_iri[t.parent_iri].key, []).append(t.key)
-    for key, parts in split.items():
-        definition += (
-            f" The {len(parts)} questions the paper lists under {key} are listed "
-            f"separately here, as {parts[0]} to {parts[-1]}."
-        )
-    return definition
 
 
 def _match(pattern: re.Pattern[str], title: str) -> re.Match[str]:
@@ -221,6 +222,8 @@ def build_graphs(term: Term, orcid: URIRef, name: str) -> tuple[Graph, Graph, Gr
         assertion.bind("cito", CITO)
         assertion.add((node, CITO.citesAsSourceDocument, PAPER))
         assertion.add((node, DCTERMS.conformsTo, TOXTEMP_RECORD))
+        assertion.add((node, DCTERMS.conformsTo, OECD_GD211))
+        assertion.add((node, OWL.versionInfo, Literal(term.version)))
         for section in term.top_concepts:
             assertion.add((node, SKOS.hasTopConcept, URIRef(section)))
     else:
@@ -360,14 +363,42 @@ def with_ancestors(terms: list[Term], keys: set[str]) -> set[str]:
     return selected
 
 
+def supersedable(terms: list[Term], lookup: dict[str, dict]) -> list[Term]:
+    """Return the published terms whose own wording may get a new version.
+
+    Only words that are ours and not a question's: the set's name and
+    description, and the sub-questions' labels. Every question text is frozen.
+    """
+    changed = []
+    for term in terms:
+        entry = lookup.get(term.key) or {}
+        if "label" not in entry:
+            continue
+        label = entry["label"] != term.label
+        definition = entry["definition"] != term.definition
+        if (term.kind == "set" and (label or definition)) or (
+            term.kind == "subquestion" and label and not definition
+        ):
+            changed.append(term)
+    return changed
+
+
 def refuse_to_publish(
     terms: list[Term],
     lookup: dict[str, dict],
     introduced: dict[str, set[str]],
     name: str,
+    supersede: bool = False,
 ) -> None:
-    """Raise ValueError if publishing these terms could change or repeat a release."""
-    if problems := frozen_problems(terms, lookup):
+    """Raise ValueError if publishing these terms could change or repeat a release.
+
+    ``supersede`` lets through the changes ``supersedable`` allows.
+    """
+    problems = frozen_problems(terms, lookup)
+    if supersede:
+        allowed = {f"{t.key} is worded differently" for t in supersedable(terms, lookup)}
+        problems = [problem for problem in problems if problem not in allowed]
+    if problems:
         raise ValueError(
             f"A published question set is frozen: {'; '.join(problems)}. "
             "Put the change in a new question set version."
@@ -402,8 +433,12 @@ def publish(
     post: Callable[[str], None],
     only: set[str] | None = None,
     introduced: dict[str, set[str]] | None = None,
+    supersede: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Sign and send every term the lookup file does not hold yet, then the index.
+
+    ``supersede`` publishes a new version of each term ``supersedable`` names, and
+    then a new index, each superseding the one before.
 
     ``only`` limits this run to those terms, with their sections and the set. The
     index, which is the release, follows only once every term is published, so a
@@ -417,7 +452,9 @@ def publish(
     touch a question set whose published wording or terms have changed.
     """
     with _one_run_at_a_time(lookup_path):
-        return _publish(terms, profile, lookup_path, post, only, introduced or {})
+        return _publish(
+            terms, profile, lookup_path, post, only, introduced or {}, supersede
+        )
 
 
 def _publish(
@@ -427,10 +464,11 @@ def _publish(
     post: Callable[[str], None],
     only: set[str] | None,
     introduced: dict[str, set[str]],
+    supersede: bool = False,
 ) -> dict[str, dict[str, Any]]:
     selected = with_ancestors(terms, only) if only else {t.key for t in terms}
     lookup = json.loads(lookup_path.read_text()) if lookup_path.exists() else {}
-    refuse_to_publish(terms, lookup, introduced, lookup_path.name)
+    refuse_to_publish(terms, lookup, introduced, lookup_path.name, supersede)
 
     from nanopub import Nanopub, NanopubConf, NanopubIndex  # optional group
 
@@ -468,6 +506,25 @@ def _publish(
     for key in [key for key, entry in lookup.items() if entry.get("pending")]:
         deliver(key)
 
+    # New versions of the set's own wording; every IRI stays as it is.
+    for term in supersedable(terms, lookup) if supersede else []:
+        recorded = lookup[term.key]["nanopub"]
+        assertion, provenance, pubinfo = build_graphs(term, orcid, profile.name)
+        pubinfo.add((TEMP[""], DCTERMS.created, _now()))
+        pubinfo.add((TEMP[""], NPX.supersedes, URIRef(recorded)))
+        signed = Nanopub(
+            conf=conf, assertion=assertion, provenance=provenance, pubinfo=pubinfo
+        )
+        signed.sign()
+        send(
+            term.key,
+            signed,
+            iri=term.iri,
+            label=term.label,
+            definition=term.definition,
+            supersedes=recorded,
+        )
+
     for term in terms:
         if term.key in lookup or term.key not in selected:
             continue
@@ -479,9 +536,18 @@ def _publish(
         signed.sign()
         send(term.key, signed, iri=term.iri, label=term.label, definition=term.definition)
 
-    if "index" not in lookup and all(term.key in lookup for term in terms):
+    members = {lookup[term.key]["nanopub"] for term in terms if term.key in lookup}
+    released = lookup.get("index")
+    # A superseded term makes the release name an old version: it is released anew.
+    outdated = (
+        supersede
+        and released is not None
+        and _index_members(released.get("trig", "")) != members
+    )
+    if len(members) == len(terms) and (released is None or outdated):
         the_set, day = terms[0], datetime.now(timezone.utc).date().isoformat()
-        title = f"{the_set.label}, published {day}"
+        name = f"{the_set.label} {the_set.version}"
+        title = f"{name}, published {day}"
         # ponytail: one index holds up to 1100 nanopublications; a larger set
         # needs nanopub's create_nanopub_index, which splits it.
         index = NanopubIndex(
@@ -489,9 +555,8 @@ def _publish(
             [lookup[term.key]["nanopub"] for term in terms],
             title=title,
             description=(
-                f"The release of the {the_set.label}: the nanopublications of the "
-                "question set, its sections and its questions, in the wording "
-                f"published on {day}."
+                f"The release of the {name}: the nanopublications of the question "
+                "set, its sections and its questions."
             ),
             creation_time=str(_now()),
             creators=[profile.agent_id],
@@ -501,9 +566,19 @@ def _publish(
         index.pubinfo.add((TEMP[""], RDFS.label, Literal(title)))
         index.pubinfo.add((TEMP[""], DCTERMS.creator, orcid))
         index.pubinfo.add((TEMP[""], DCTERMS.license, CC_BY))
+        replaces = {"supersedes": released["nanopub"]} if outdated else {}
+        if outdated:
+            index.pubinfo.add((TEMP[""], NPX.supersedes, URIRef(released["nanopub"])))
         index.sign()
-        send("index", index)
+        send("index", index, **replaces)
     return lookup
+
+
+def _index_members(trig: str) -> set[str]:
+    """Return the nanopublications a published index lists."""
+    dataset = Dataset(default_union=True)
+    dataset.parse(data=trig, format="trig")
+    return {str(member) for member in dataset.objects(None, NPX.includesElement)}
 
 
 def _now() -> Literal:
@@ -596,12 +671,19 @@ def _introduced(network: str, scheme_iri: str) -> dict[str, set[str]]:
 
 
 def _announcement(
-    new: list[str], index: bool, resend: list[str], profile: "Profile", server: str
+    new: list[str],
+    index: bool,
+    resend: list[str],
+    profile: "Profile",
+    server: str,
+    replaced: list[str] | None = None,
 ) -> str:
     """Say what a live run will sign and send, before it asks to go ahead."""
-    what = [f"{len(new)} nanopublications"] if new else []
+    what = [f"new versions of {', '.join(replaced)}"] if replaced else []
+    if new:
+        what.append(f"{len(new)} nanopublications")
     if index:
-        what.append("the index (the release)")
+        what.append(f"{'a new' if replaced else 'the'} index (the release)")
     text = f"This signs {' and '.join(what)}" if what else "This signs nothing new"
     if resend:
         text += f" and sends {len(resend)} signed earlier again"
@@ -658,6 +740,14 @@ class Command(BaseCommand):
             choices=("test", "live"),
             help="Sign with the key in ~/.nanopub and publish to this network. "
             "'live' is permanent.",
+        )
+        parser.add_argument(
+            "--supersede",
+            action="store_true",
+            help="With --publish: publish new versions of the published wording that "
+            "is ours and not a question's (the set's name and description, the "
+            "sub-questions' labels) where it changed, and a new release, each "
+            "superseding the old one. Question texts never change.",
         )
 
     def handle(self, *args: object, **options: object) -> None:
@@ -748,21 +838,28 @@ class Command(BaseCommand):
             with _one_run_at_a_time(lookup_path):
                 before = _read_lookup(lookup_path)
                 introduced = _introduced(network, terms[0].iri)
-                refuse_to_publish(terms, before, introduced, lookup_path.name)
+                supersede = bool(options["supersede"])
+                refuse_to_publish(terms, before, introduced, lookup_path.name, supersede)
                 selected = {term.key for term in terms_now}
                 resend = [key for key, entry in before.items() if entry.get("pending")]
                 new = [t.key for t in terms if t.key in selected and t.key not in before]
-                index = "index" not in before and all(
-                    t.key in before or t.key in new for t in terms
+                replaced = [t.key for t in supersedable(terms, before) if supersede]
+                index = (bool(replaced) and "index" in before) or (
+                    "index" not in before
+                    and all(t.key in before or t.key in new for t in terms)
                 )
-                if not (new or resend or index):
+                if not (new or resend or index or replaced):
                     self.stdout.write(f"Nothing to publish: {lookup_path.name} is done.")
                     return
                 if network == "live":
-                    self.stdout.write(_announcement(new, index, resend, profile, server))
+                    self.stdout.write(
+                        _announcement(new, index, resend, profile, server, replaced)
+                    )
                     if input("Type 'publish live' to go ahead: ") != "publish live":
                         raise CommandError("Nothing was published.")
-                lookup = _publish(terms, profile, lookup_path, post, only, introduced)
+                lookup = _publish(
+                    terms, profile, lookup_path, post, only, introduced, supersede
+                )
         except ValueError as error:
             raise CommandError(str(error)) from None
         except requests.RequestException as error:

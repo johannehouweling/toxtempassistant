@@ -245,7 +245,7 @@ def test_detail_with_published_question_iris(client, populated, monkeypatch):
         },
         "1.2a": {
             "iri": f"{base}/1.2a",
-            "label": "1.2 Abstract, sub-question a",
+            "label": "1.2a Which toxicological target is modelled?",
             "definition": sub.question_text,
         },
         "index": {"nanopub": "https://w3id.org/np/RAindex"},

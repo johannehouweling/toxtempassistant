@@ -15,7 +15,7 @@ from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from rdflib import Dataset, Literal, URIRef
-from rdflib.namespace import DCTERMS, PROV, RDF, RDFS, SKOS
+from rdflib.namespace import DCTERMS, OWL, PROV, RDF, RDFS, SKOS
 
 from toxtempass import Config, question_iris
 from toxtempass.export import generate_json_from_assay
@@ -68,7 +68,7 @@ def test_iris_are_the_question_set_version_and_the_number(terms):
     ]  # fmt: skip
     assert term(terms, "1.2c").iri == f"{V1}/1.2c"
     assert term(terms, "1.2c").parent_iri == f"{V1}/1.2"
-    assert term(terms, "1.2c").label == "1.2 Abstract, sub-question c"
+    assert term(terms, "1.2c").label == f"1.2c {term(terms, '1.2c').definition}"
     assert term(terms, "5.2").label == "5.2 Endpoint(s) of the test method"
 
 
@@ -107,13 +107,24 @@ def test_the_set_is_toxtempassistants_question_set_not_toxtemp(source, terms):
     scheme, this = URIRef(V1), cmd.TEMP[""]
 
     assert (scheme, RDF.type, SKOS.ConceptScheme) in assertion
+    # One name for every version; the version is data of its own.
     assert assertion.value(scheme, SKOS.prefLabel) == Literal(
-        "ToxTempAssistant question set v1"
+        "ToxTemp question set"
     )
+    assert assertion.value(scheme, OWL.versionInfo) == Literal("v1")
     # A typed citation (CiTO): the set is derived from the paper.
     assert (scheme, cmd.CITO.citesAsSourceDocument, PAPER) in assertion
-    # It follows ToxTemp and says so, pointing at the record FIPs declare.
+    # It follows ToxTemp and says so, pointing at the record FIPs declare, and
+    # the OECD guidance ToxTemp was made to fulfil.
     assert (scheme, DCTERMS.conformsTo, cmd.TOXTEMP_RECORD) in assertion
+    assert (scheme, DCTERMS.conformsTo, cmd.OECD_GD211) in assertion
+    assert str(assertion.value(scheme, SKOS.definition)) == (
+        f"Questions as cited from the ToxTemp template (Krebs et al., ALTEX 2019, "
+        f"{PAPER}) to "
+        "describe non-guideline cell-based toxicological test methods in line with "
+        f"OECD Guidance Document 211 (GD211, OECD 2017, {cmd.OECD_GD211}). Questions "
+        "are used by ToxTempAssistant."
+    )
     # It lists its sections, so the set leads to every question.
     assert set(assertion.objects(scheme, SKOS.hasTopConcept)) == {
         URIRef(t.iri) for t in terms if t.kind == "section"
@@ -139,11 +150,6 @@ def test_the_set_says_nothing_a_later_term_could_contradict(source, terms):
     """The set goes out with the first term and is frozen from then on."""
     definition = term(terms, "set").definition
 
-    assert "Each question's provenance says whether it quotes the paper" in definition
-    assert definition.endswith(
-        "The 7 questions the paper lists under 1.2 are listed separately here, "
-        "as 1.2a to 1.2g."
-    )
     # Finding another reworded question later leaves the published set as it is.
     more = cmd.terms_from(source, "v1", adapted=frozenset({"1.2", "9.3"}))
     assert term(more, "set").definition == definition
@@ -180,8 +186,9 @@ def test_only_our_own_wording_is_attributed_to_the_publisher(source):
         if (cmd.TEMP.assertion, PROV.wasAttributedTo, ORCID) in graphs(t)[1]
     }
 
-    # The set, the sections and the sub-question labels are our wording; a
-    # question is the paper's unless the comparison found it changed.
+    # The set, the section descriptions and the sub-questions (1.2 split into
+    # lettered items) are our wording; a question is the paper's unless the
+    # comparison found it changed.
     assert ours == {t.key for t in terms if t.kind != "question"} | {"2.1"}
 
 
@@ -378,7 +385,7 @@ def test_a_rerun_after_a_failure_publishes_nothing_twice(source, tmp_path):
     assert (DCTERMS.creator, ORCID) in about_release
     assert (DCTERMS.license, cmd.CC_BY) in about_release
     assert [o for p, o in about_release if p == RDFS.label] == [
-        Literal(f"ToxTempAssistant question set v1, published {today}")
+        Literal(f"ToxTemp question set v1, published {today}")
     ]
 
 
@@ -519,9 +526,8 @@ def live(monkeypatch, tmp_path):
     return state
 
 
-def run_live(*only):
+def run_live(*args):
     out = StringIO()
-    args = ["--only", ",".join(only)] if only else []
     call_command(
         "publish_question_nanopubs", "--label", "v1", *args, "--publish", "live",
         stdout=out,
@@ -534,7 +540,7 @@ def run_live(*only):
 def test_a_live_run_signs_what_it_announces(live):
     from nanopub.definitions import NANOPUB_REGISTRY_URLS
 
-    out = run_live("1.1", "5.2")
+    out = run_live("--only", "1.1,5.2")
 
     assert "This signs 5 nanopublications, as" in out
     assert len(live.prompts) == 1
@@ -563,14 +569,14 @@ def test_a_refused_nanopublication_stays_pending_and_goes_again_unchanged(live):
     live.status = 200  # not 201: not known to be stored
 
     with pytest.raises(CommandError, match="Stopped: 200"):
-        run_live("1.1")
+        run_live("--only", "1.1")
 
     record = json.loads(live.record.read_text())
     assert list(record) == ["set"]
     assert record["set"]["pending"] is True
 
     live.status = 201
-    out = run_live("1.1")
+    out = run_live("--only", "1.1")
 
     assert "This signs 2 nanopublications and sends 1 signed earlier again" in out
     assert live.posts[1]["trig"] == live.posts[0]["trig"]
@@ -594,10 +600,62 @@ def test_a_live_run_refuses_before_asking(live, setup, refusal):
         live.query = {"results": []}
 
     with pytest.raises(CommandError, match=refusal):
-        run_live("1.1")
+        run_live("--only", "1.1")
 
     assert live.prompts == []
     assert live.posts == []
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_our_own_wording_may_get_a_new_version_and_the_questions_never(
+    live, monkeypatch
+):
+    def signed(trig):
+        dataset = Dataset(default_union=True)
+        dataset.parse(data=trig, format="trig")
+        return dataset
+
+    run_live()  # every term and the release
+    # As if the set and the sub-questions had gone out under older names.
+    record = json.loads(live.record.read_text())
+    for key in ("1.2a", "1.2b", "1.2c", "1.2d", "1.2e", "1.2f", "1.2g"):
+        record[key]["label"] = f"1.2 Abstract, sub-question {key[-1]}"
+    live.record.write_text(json.dumps(record))
+    before = record
+    monkeypatch.setattr(cmd, "SET_NAME", "Renamed question set")
+
+    with pytest.raises(CommandError, match="set is worded differently"):
+        run_live()  # a published set is frozen,
+    out = run_live("--supersede")  # but the words that are ours may be corrected
+
+    replaced = ["set", "1.2a", "1.2b", "1.2c", "1.2d", "1.2e", "1.2f", "1.2g"]
+    assert f"This signs new versions of {', '.join(replaced)} and a new index" in out
+    assert len(live.posts) == 90 + 9
+    after = json.loads(live.record.read_text())
+    kept = set(before) - set(replaced) - {"index"}
+    assert {k: after[k]["nanopub"] for k in kept} == {
+        k: before[k]["nanopub"] for k in kept
+    }
+    for key in [*replaced, "index"]:
+        assert after[key]["supersedes"] == before[key]["nanopub"]
+        assert {str(o) for o in signed(after[key]["trig"]).objects(
+            None, cmd.NPX.supersedes
+        )} == {before[key]["nanopub"]}  # fmt: skip
+    assert after["set"]["label"] == "Renamed question set"
+    assert after["1.2a"]["label"].startswith("1.2a Which toxicological target")
+    assert (None, PROV.wasDerivedFrom, PAPER) in signed(after["1.2a"]["trig"])
+    assert cmd._index_members(after["index"]["trig"]) == {
+        after[key]["nanopub"] for key in after if key != "index"
+    }
+    assert "Nothing to publish" in run_live("--supersede")
+
+    # A question's own text is never replaced, not even with --supersede.
+    record = json.loads(live.record.read_text())
+    record["5.2"]["definition"] = "An older wording?"
+    live.record.write_text(json.dumps(record))
+    with pytest.raises(CommandError, match="5.2 is worded differently"):
+        run_live("--supersede")
 
 
 def test_only_takes_the_named_terms_with_their_section_and_the_set(terms):

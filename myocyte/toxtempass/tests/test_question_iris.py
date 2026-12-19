@@ -34,12 +34,12 @@ def published(**changes):
         },
         "1.2a": {
             "iri": f"{SET}/1.2a",
-            "label": "1.2 Abstract, sub-question a",
+            "label": "1.2a Which toxicological target is modelled?",
             "definition": "Which target?",
         },
         "1.2b": {
             "iri": f"{SET}/1.2b",
-            "label": "1.2 Abstract, sub-question b",
+            "label": "1.2b Which test system and readout(s) are used?",
             "definition": "Which readout?",
         },
         "index": {"nanopub": INDEX},
