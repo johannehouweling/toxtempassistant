@@ -83,3 +83,6 @@ myocyte/toxtempass/evaluation/gold_standard/output/**
 # lookup file (nanopubs_ToxTemp_<label>.live.json) is the permanent record and
 # is committed.
 myocyte/nanopubs_ToxTemp_*.test.json
+# the publish command's draft and lock files, kept beside the record
+myocyte/.nanopubs_ToxTemp_*.draft
+myocyte/.nanopubs_ToxTemp_*.lock
