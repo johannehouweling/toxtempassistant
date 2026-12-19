@@ -1,0 +1,49 @@
+# ToxTempAssistant MCP preview
+
+This is the implementation contract for the connected extension to the standalone
+proposal. The first deployment is **local stdio MCP + authenticated Django API**.
+The assistant supplies inference. No MCP request starts a server model job.
+
+* One local folder per assay. Local mode needs no account and does not contact
+  Django. Choose a local model and a host without cloud forwarding for privacy.
+* Connected mode explicitly checks out an existing assay. Only a human at the
+  terminal can send changes. Inspect the outgoing answer text: even without
+  quotations or files it may disclose confidential information. No automatic sync.
+* Normally the researcher reviews their own work. A collaborator with appropriate
+  rights may review a shared assay. Review locally or in the web app. The preview
+  keeps local decisions local; only the authenticated web review can mark an
+  answer accepted on the server. Never infer human acceptance from uploaded JSON.
+* Personal access is separate from a read-only WorkspaceApiToken. Keep workspace
+  tokens for institutional reporting or scheduled exports limited to a workspace,
+  not a person's private records or attributed changes. ORCID can sign a researcher
+  into Django, but its grant is not an API grant to a desktop client.
+* Iterate under `/api/preview/mcp/` before freezing `/api/v1/mcp/`. The preview
+  uses short-lived personal grants. Plan delegated OAuth authorization code + PKCE
+  before general distribution. A later **remote MCP** will expose a restricted
+  subset over HTTPS with MCP authorization discovery and reuse Django services.
+  It cannot read local paths. Do not expose the local stdio process over HTTP.
+
+## Desktop installation and development
+
+The [standalone MCP repository](https://github.com/johannehouweling/toxtempassistant-mcp)
+owns the CLI, offline template, MCP tools, packages and desktop tests. No desktop
+checkout or MCP SDK is needed to build or test this Django service.
+
+Apply migration `0053_personal_mcp_grant` before using the preview. Sign in with
+ORCID or password, confirm your email and open Account → Local MCP access
+(`/account/mcp/`). The default grant is read-only. Each new one replaces the
+previous grant and expires in one hour. Revoke it on the same page. Only enter
+the grant in the desktop terminal prompt, never in a chat or configuration file.
+
+## Server contract
+
+The [OpenAPI document](myocyte/toxtempass/openapi/preview.yaml) describes the
+personal routes under `/api/preview/mcp/`. `me/` and `assays/` list the current
+account's memberships and assays. `assays/{assay_id}/` returns a questionnaire
+snapshot and answer revisions without sources. `assays/{assay_id}/sync/` requires
+draft permission and accepts only proposed text, abstentions and revision and
+template identifiers. Accepted or document-linked answers and conflicts block
+the entire batch. Web review remains authoritative for server acceptance.
+
+Run the Django preview and API contract tests with the normal web test settings.
+The desktop project tests the same boundary through a mock HTTP transport.

@@ -24,7 +24,7 @@ from django.contrib.auth.views import (
 )
 from django.contrib.sitemaps.views import sitemap
 from django.urls import path
-from toxtempass import account, api, seo, views
+from toxtempass import account, api, mcp_api, seo, views
 
 from myocyte import settings
 
@@ -303,6 +303,11 @@ urlpatterns += [
     ),
     # Data API. "preview" has no stability promise until the contract is agreed;
     # the frozen version will live under api/v1/ (see toxtempass/api.py).
+    path("account/mcp/", mcp_api.account, name="mcp_account"),
+    path("api/preview/mcp/me/", mcp_api.me, name="mcp_me"),
+    path("api/preview/mcp/assays/", mcp_api.assays, name="mcp_assays"),
+    path("api/preview/mcp/assays/<int:assay_id>/", mcp_api.checkout, name="mcp_checkout"),
+    path("api/preview/mcp/assays/<int:assay_id>/sync/", mcp_api.sync, name="mcp_sync"),
     path("api/preview/", api.api_root, name="api_root"),
     path("api/preview/openapi.json", api.api_openapi, name="api_openapi"),
     path("api/preview/docs/", api.api_docs, name="api_docs"),

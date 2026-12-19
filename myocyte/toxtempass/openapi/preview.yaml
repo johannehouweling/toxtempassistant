@@ -10,6 +10,10 @@ info:
 
     ## Authentication
 
+    The separate `/api/preview/mcp/` operations require a **personal** grant from
+    `/account/mcp/` instead of the workspace token described below. These read the
+    researcher's permitted records. Do not use personal grants for shared services.
+
     A workspace owner or admin creates a token in the workspace settings (cogwheel on
     the workspace card). Send it as `Authorization: Bearer <token>`. A token reads
     exactly the investigations shared into its workspace, and nothing else. Use the
@@ -66,6 +70,121 @@ tags:
   - name: Workspace
   - name: ToxTemps
 paths:
+  /api/preview/mcp/assays/{assay_id}/sync/:
+    post:
+      summary: Atomically save answer-only drafts; never accept or attach documents
+      security: [{personalMcp: []}]
+      parameters:
+        - {name: assay_id, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [template, changes]
+              properties:
+                template: {type: string}
+                changes:
+                  type: object
+                  minProperties: 1
+                  maxProperties: 200
+                  additionalProperties:
+                    type: object
+                    required: [revision, text, abstained]
+                    additionalProperties: false
+                    properties:
+                      revision: {type: [integer, 'null']}
+                      text: {type: string, maxLength: 50000}
+                      abstained: {type: boolean}
+      responses:
+        "400": {$ref: '#/components/responses/McpError'}
+        "401": {$ref: '#/components/responses/McpError'}
+        "403": {$ref: '#/components/responses/McpError'}
+        "404": {$ref: '#/components/responses/McpError'}
+        "409": {$ref: '#/components/responses/McpError'}
+        "200":
+          description: Saved revision by question ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revisions]
+                properties:
+                  revisions: {type: object, additionalProperties: {type: integer}}
+  /api/preview/mcp/me/:
+    get:
+      summary: Personal account and workspace memberships
+      security: [{personalMcp: []}]
+      responses:
+        "401": {$ref: '#/components/responses/McpError'}
+        "200":
+          description: Researcher identity and permitted operations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, drafts, workspaces]
+                additionalProperties: false
+                properties:
+                  id: {type: integer}
+                  drafts: {type: boolean}
+                  workspaces:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, role]
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        role: {type: string}
+  /api/preview/mcp/assays/:
+    get:
+      summary: Accessible assays with questionnaires
+      security: [{personalMcp: []}]
+      responses:
+        "401": {$ref: '#/components/responses/McpError'}
+        "200":
+          description: Available records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assays]
+                properties:
+                  assays:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, title]
+                      properties:
+                        id: {type: integer}
+                        title: {type: string}
+  /api/preview/mcp/assays/{assay_id}/:
+    get:
+      summary: Check out a questionnaire and answer revisions without source files
+      security: [{personalMcp: []}]
+      parameters:
+        - {name: assay_id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "401": {$ref: '#/components/responses/McpError'}
+        "404": {$ref: '#/components/responses/McpError'}
+        "200":
+          description: Working snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, title, questions, answers, review, template]
+                additionalProperties: false
+                properties:
+                  id: {type: integer}
+                  title: {type: string}
+                  review: {type: string}
+                  template: {type: string}
+                  questions: {type: array, items: {type: object, required: [id, text, section, heading]}}
+                  answers: {type: object, additionalProperties: {type: object, required: [text, accepted, revision, abstained, linked]}}
   /api/preview/:
     get:
       tags: [Workspace]
@@ -261,6 +380,10 @@ paths:
         "429": {$ref: "#/components/responses/RateLimited"}
 components:
   securitySchemes:
+    personalMcp:
+      type: http
+      scheme: bearer
+      description: One-hour personal desktop grant from /account/mcp/.
     bearerAuth:
       type: http
       scheme: bearer
@@ -289,6 +412,11 @@ components:
       description: Id of a ToxTemp, as listed by `GET /api/preview/assays/`.
       schema: {type: integer}
   responses:
+    McpError:
+      description: Personal access or draft operation refused
+      content:
+        application/json:
+          schema: {type: object, required: [error], properties: {error: {type: string}}}
     Busy:
       description: Many PDFs are being built at once, or the queue is unavailable.
       headers:

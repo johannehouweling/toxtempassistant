@@ -120,6 +120,9 @@
 
             {# Then what you can do, as buttons as wide as the tab. #}
             <div class="mt-5">
+                <div class="d-grid mb-3">
+                    <a class="btn-sm btn-outline theme-secondary" href="{% url 'mcp_account' %}">Local MCP access (preview)</a>
+                </div>
                 {% if not user.orcid_id %}
                 <div class="d-grid mb-3">
                     <a class="btn-sm btn-outline theme-secondary d-flex align-items-center justify-content-center" href="{% url 'orcid_login' %}">

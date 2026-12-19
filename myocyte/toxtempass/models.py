@@ -1176,6 +1176,15 @@ class WorkspaceInvestigation(models.Model):
         unique_together = ("workspace", "investigation")
 
 
+class PersonalMcpGrant(models.Model):
+    """One revocable desktop preview grant per researcher."""
+
+    user = models.OneToOneField(Person, on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    allow_drafts = models.BooleanField(default=False)
+
+
 class WorkspaceApiToken(models.Model):
     """Read-only bearer token that lets an external server read a workspace.
 

@@ -1,0 +1,299 @@
+"""Personal desktop integration. Never accept workspace tokens or session auth here."""
+
+import json
+import secrets
+from datetime import timedelta
+from functools import wraps
+
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.db.models import OuterRef, Q, Subquery
+from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.shortcuts import render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from guardian.shortcuts import get_objects_for_user
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from .api import hash_token
+from .models import Answer, Assay, LLMStatus, Person, PersonalMcpGrant, Question
+
+
+def eligible(user: Person) -> bool:
+    """Honor account suspension, email confirmation and the beta wait list."""
+    prefs = user.preferences or {}
+    return (
+        user.is_active
+        and user.has_confirmed_email
+        and not (prefs.get("beta_signup") and not prefs.get("beta_admitted"))
+    )
+
+
+@never_cache
+@login_required(login_url="/login/")
+@require_http_methods(["GET", "POST"])
+def account(request: HttpRequest) -> HttpResponse:
+    """Use the normal browser login and CSRF protection to manage one grant."""
+    current = PersonalMcpGrant.objects.filter(user=request.user)
+    grant = None
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "revoke":
+            current.delete()
+        elif action == "issue" and eligible(request.user):
+            grant = "tta_mcp_" + secrets.token_urlsafe(32)
+            PersonalMcpGrant.objects.update_or_create(
+                user=request.user,
+                defaults={
+                    "digest": hash_token(grant),
+                    "expires_at": timezone.now() + timedelta(hours=1),
+                    "allow_drafts": request.POST.get("scope") == "draft",
+                },
+            )
+        else:
+            return HttpResponse(status=403)
+    return render(
+        request,
+        "mcp_access.html",
+        {
+            "grant": grant,
+            "current": current.filter(expires_at__gt=timezone.now()).first(),
+        },
+    )
+
+
+def personal(view):  # noqa: ANN001, ANN201
+    """Resolve an active personal grant on every request, ignoring browser cookies."""
+
+    @never_cache
+    @wraps(view)
+    def wrapped(request: HttpRequest, **kwargs: int) -> JsonResponse:
+        header = request.headers.get("Authorization", "")
+        grant = None
+        if header.startswith("Bearer tta_mcp_"):
+            grant = (
+                PersonalMcpGrant.objects.select_related("user")
+                .filter(
+                    digest=hash_token(header[7:]),
+                    expires_at__gt=timezone.now(),
+                )
+                .first()
+            )
+        if not grant or not eligible(grant.user):
+            return JsonResponse(
+                {"error": "Personal grant required"},
+                status=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return view(request, grant, **kwargs)
+
+    return wrapped
+
+
+@require_GET
+@personal
+def me(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
+    """List the researcher's memberships without contact information."""
+    return JsonResponse(
+        {
+            "id": grant.user_id,
+            "drafts": grant.allow_drafts,
+            "workspaces": [
+                {"id": m.workspace_id, "name": m.workspace.name, "role": m.role}
+                for m in grant.user.workspace_memberships.select_related("workspace")
+            ],
+        }
+    )
+
+
+@require_GET
+@personal
+def assays(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
+    """Include accessible records, not unrelated assays or legacy empty sets."""
+    user = grant.user
+    records = (
+        Assay.objects.filter(question_set__isnull=False)
+        .filter(
+            Q(
+                study__investigation__shared_in_workspaces__workspace__memberships__user=user
+            )
+            | Q(
+                pk__in=get_objects_for_user(
+                    user, "toxtempass.view_assay", accept_global_perms=False
+                )
+            )
+            | Q(
+                study__in=get_objects_for_user(
+                    user, "toxtempass.view_study", accept_global_perms=False
+                )
+            )
+            | Q(
+                study__investigation__in=get_objects_for_user(
+                    user, "toxtempass.view_investigation", accept_global_perms=False
+                )
+            )
+        )
+        .distinct()
+        .order_by("pk")
+    )
+    return JsonResponse({"assays": list(records.values("id", "title"))})
+
+
+def snapshot(assay: Assay) -> dict:
+    """Bind answer IDs and revisions to this deployment and questionnaire."""
+    questions = []
+    rows = (
+        Question.objects.filter(
+            subsection__section__question_set_id=assay.question_set_id
+        )
+        .select_related("subsection__section")
+        .prefetch_related("subsections_for_context")
+        .order_by("subsection__section_id", "subsection_id", "pk")
+    )
+    for q in rows:
+        questions.append(
+            {
+                "id": str(q.pk),
+                "text": q.question_text,
+                "section": str(q.subsection.section_id),
+                "heading": q.subsection.section.title,
+                "title": q.subsection.title,
+                "parent": q.parent_question_id,
+                "guidance": q.additional_llm_instruction,
+                "round": q.answering_round,
+                "context": sorted(s.title for s in q.subsections_for_context.all()),
+                "only_context": q.only_subsections_for_context,
+                "only_guidance": q.only_additional_llm_instruction,
+                "riskhunt3r": q.riskhunt3r_db_label,
+            }
+        )
+    answers = {}
+    latest = Answer.history.model.objects.filter(id=OuterRef("pk")).order_by(
+        "-history_date", "-history_id"
+    )
+    for a in (
+        assay.answers.filter(question_id__in=rows.values("pk"))
+        .annotate(revision=Subquery(latest.values("history_id")[:1]))
+        .prefetch_related("files")
+    ):
+        answers[str(a.question_id)] = {
+            "text": a.answer_text,
+            "accepted": bool(a.accepted),
+            "abstained": bool(a.llm_abstained),
+            "revision": a.revision,
+            "linked": bool(a.answer_documents or a.files.all()),
+        }
+    return {
+        "id": assay.pk,
+        "title": assay.title,
+        "questions": questions,
+        "answers": answers,
+        "review": reverse("answer_assay_questions", args=[assay.pk]),
+        "template": hash_token(
+            json.dumps([assay.question_set_id, questions], sort_keys=True)
+        ),
+    }
+
+
+@require_GET
+@personal
+def checkout(
+    request: HttpRequest, grant: PersonalMcpGrant, assay_id: int
+) -> JsonResponse:
+    """Read one accessible draft without file content, paths or logs."""
+    assay = Assay.objects.filter(pk=assay_id, question_set__isnull=False).first()
+    if not assay or not assay.is_accessible_by(grant.user):
+        return JsonResponse({"error": "Not found"}, status=404)
+    return JsonResponse(snapshot(assay))
+
+
+class Proposal(BaseModel):
+    """Answer-only allowlist: no files, reviewer decisions or model instructions."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int | None
+    text: str = Field(max_length=50000)
+    abstained: bool
+
+
+class Submission(BaseModel):
+    """One atomic batch for a fixed questionnaire."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    template: str
+    changes: dict[str, Proposal] = Field(min_length=1, max_length=200)
+
+
+@csrf_exempt  # Only the personal Authorization header authenticates this endpoint.
+@require_POST
+@personal
+@transaction.atomic
+def sync(request: HttpRequest, grant: PersonalMcpGrant, assay_id: int) -> JsonResponse:
+    """Check the entire batch under lock before writing any proposed answers."""
+    if not grant.allow_drafts:
+        return JsonResponse({"error": "Draft permission required"}, status=403)
+    assay = (
+        Assay.objects.select_for_update()
+        .filter(pk=assay_id, question_set__isnull=False)
+        .first()
+    )
+    if not assay or not assay.is_accessible_by(grant.user):
+        return JsonResponse({"error": "Not found"}, status=404)
+    if (
+        assay.demo_lock
+        or assay.demo_template
+        or not assay.is_accessible_by(grant.user, "change")
+    ):
+        return JsonResponse({"error": "Not editable"}, status=403)
+    if assay.status in (LLMStatus.BUSY, LLMStatus.SCHEDULED):
+        return JsonResponse({"error": "Assay busy"}, status=409)
+    try:
+        batch = Submission.model_validate_json(request.body)
+    except ValidationError:
+        return JsonResponse({"error": "Invalid submission"}, status=400)
+    rows = list(assay.answers.select_for_update())
+    current = {str(a.question_id): a for a in rows}
+    base = snapshot(assay)
+    if base["template"] != batch.template or len(current) != len(rows):
+        return JsonResponse({"error": "Questionnaire or answer conflict"}, status=409)
+    allowed = {q["id"] for q in base["questions"]}
+    updates = []
+    revisions = {}
+    conflicts = []
+    for key, proposal in batch.changes.items():
+        if (
+            key not in allowed
+            or "\x00" in proposal.text
+            or (proposal.abstained and proposal.text)
+            or (not proposal.abstained and not proposal.text.strip())
+        ):
+            return JsonResponse({"error": "Invalid question or text"}, status=400)
+        old = base["answers"].get(key)
+        if old and (old["accepted"] or old["linked"]):
+            conflicts.append(key)
+        elif old and (old["text"], old["abstained"]) == (
+            proposal.text,
+            proposal.abstained,
+        ):
+            revisions[key] = old["revision"]
+        elif (old or {}).get("revision") != proposal.revision:
+            conflicts.append(key)
+        else:
+            updates.append((key, proposal))
+    if conflicts:
+        return JsonResponse(
+            {"error": "Protected or changed answers", "questions": conflicts}, status=409
+        )
+    for key, proposal in updates:
+        answer = current.get(key) or Answer(assay=assay, question_id=int(key))
+        answer.answer_text = proposal.text
+        answer.llm_abstained = proposal.abstained
+        answer.accepted = False
+        answer._history_user = grant.user
+        answer._change_reason = "External AI draft via local MCP"
+        answer.save()
+        revisions[key] = answer.history.first().history_id
+    return JsonResponse({"revisions": revisions})

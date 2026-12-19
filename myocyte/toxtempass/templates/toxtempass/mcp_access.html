@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ToxTempAssistant desktop access</title></head>
+<body><main>
+<h1>Connect your local ToxTempAssistant client</h1>
+<p>Grants last one hour and replace any previous grant. Read access includes all your accessible assays and workspace names. Draft access also allows changes to editable, unaccepted answers. No source files are shared.</p>
+{% if grant %}<p>Copy this once to the terminal prompt, never to a chat or config file:</p><code>{{ grant }}</code>{% endif %}
+<form method="post">{% csrf_token %}
+<label><input type="checkbox" name="scope" value="draft"> Allow saving draft answers</label>
+<button name="action" value="issue">Issue personal grant</button>
+{% if current %}<p>Active until {{ current.expires_at }} ({{ current.allow_drafts|yesno:"read and draft,read only" }})</p>
+<button name="action" value="revoke">Revoke access</button>{% endif %}
+</form></main></body></html>
