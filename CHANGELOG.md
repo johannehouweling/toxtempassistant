@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.67.2 (2026-12-19)
+
+### Bug Fixes
+
+- **questions**: Restore ToxTemp's wording in questions 9.3 and 4.9
+  ([`0751b90`](https://github.com/johannehouweling/toxtempassistant/commit/0751b90b99d40db92d0d4d652d5647a52d5ce527))
+
+
 ## v3.67.1 (2026-12-17)
 
 ### Bug Fixes
