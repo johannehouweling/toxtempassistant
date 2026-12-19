@@ -1,4 +1,8 @@
-"""Questions 9.3 and 4.9 carry ToxTemp's own wording, also in older databases."""
+"""Questions 9.3 and 4.9 of v1 keep the wording ToxTemps were drafted with.
+
+Release 3.67.2 completed them from the paper (migration 0051); 0052 takes
+that back until the paper's wording comes as a new question set version.
+"""
 
 import importlib
 
@@ -8,8 +12,11 @@ from toxtempass.models import Question
 from toxtempass.tests.fixtures.factories import PersonFactory
 from toxtempass.views import create_questionset_from_json
 
-migration = importlib.import_module(
+completed = importlib.import_module(
     "toxtempass.migrations.0051_restore_toxtemp_v1_wording"
+)
+withdrawn = importlib.import_module(
+    "toxtempass.migrations.0052_withdraw_toxtemp_v1_wording"
 )
 
 
@@ -21,25 +28,18 @@ def _text(number):
     ).question_text
 
 
-def _set_text(number, text):
-    Question.objects.filter(
-        subsection__title__startswith=f"{number} ", parent_question=None
-    ).update(question_text=text)
-
-
-def test_a_database_seeded_from_the_old_file_gets_the_papers_wording_once(db):
+def test_a_database_given_the_papers_wording_gets_v1s_wording_back(db):
     create_questionset_from_json("v1", PersonFactory())
-    fixed = {number: _text(number) for number in ("9.3", "4.9", "3.7")}
-    # The file holds exactly what the migration adds to an older database.
-    assert fixed["9.3"].endswith(migration.MISSING_93)
-    old_93 = fixed["9.3"].removesuffix(migration.MISSING_93)
-    assert old_93.endswith(migration.END_93)
-    assert migration.NEW_49 in fixed["4.9"]
-    assert migration.OLD_49 in fixed["3.7"]  # the paper writes "how" in 3.7
+    earlier = {number: _text(number) for number in ("9.3", "4.9", "3.7")}
+    # The file has v1's wording, without what 0051 added.
+    assert not earlier["9.3"].endswith(withdrawn.MISSING_93)
+    assert withdrawn.OLD_49 in earlier["4.9"]
+    assert withdrawn.MISSING_93 == completed.MISSING_93
 
-    _set_text("9.3", old_93)  # as seeded in 2024
-    _set_text("4.9", fixed["4.9"].replace(migration.NEW_49, migration.OLD_49))
+    completed.restore(apps, None)  # what production got with release 3.67.2
+    assert _text("9.3").endswith(withdrawn.MISSING_93)
+    assert withdrawn.NEW_49 in _text("4.9")
 
     for _ in range(2):  # a second run changes nothing
-        migration.restore(apps, None)
-    assert {number: _text(number) for number in fixed} == fixed
+        withdrawn.withdraw(apps, None)
+    assert {number: _text(number) for number in earlier} == earlier
