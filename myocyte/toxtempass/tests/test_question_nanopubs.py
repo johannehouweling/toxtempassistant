@@ -109,7 +109,8 @@ def test_the_set_is_toxtempassistants_question_set_not_toxtemp(source, terms):
     assert assertion.value(scheme, SKOS.prefLabel) == Literal(
         "ToxTempAssistant question set v1"
     )
-    assert (scheme, DCTERMS.source, PAPER) in assertion
+    # A typed citation (CiTO): the set is derived from the paper.
+    assert (scheme, cmd.CITO.citesAsSourceDocument, PAPER) in assertion
     # It follows ToxTemp and says so, pointing at the record FIPs declare.
     assert (scheme, DCTERMS.conformsTo, cmd.TOXTEMP_RECORD) in assertion
     # It lists its sections, so the set leads to every question.
@@ -118,10 +119,33 @@ def test_the_set_is_toxtempassistants_question_set_not_toxtemp(source, terms):
     }
     # It is not a second ToxTemp in the FIP catalogue.
     assert not [o for o in assertion.objects() if "fair/fip" in str(o)]
+    # No template fits the set's assertion; its provenance and pubinfo match theirs.
     assert (this, cmd.NT.wasCreatedFromTemplate, None) not in pubinfo
-    # The file's page range is wrong (685-692; the paper is 682-699), so the
-    # citation goes out as the DOI only.
+    assert (
+        this,
+        cmd.NT.wasCreatedFromProvenanceTemplate,
+        cmd.ATTRIBUTED_AND_DERIVED_TEMPLATE,
+    ) in pubinfo
+    assert set(pubinfo.objects(this, cmd.NT.wasCreatedFromPubinfoTemplate)) == set(
+        cmd.PUBINFO_TEMPLATES
+    )
+    # The file's reference string gives the pages of Box 1 (685-692), not the
+    # article's, so the citation goes out as the DOI only.
     assert not [o for o in assertion.objects() if source["reference"] in str(o)]
+
+
+def test_the_set_says_nothing_a_later_term_could_contradict(source, terms):
+    """The set goes out with the first term and is frozen from then on."""
+    definition = term(terms, "set").definition
+
+    assert "Each question's provenance says whether it quotes the paper" in definition
+    assert definition.endswith(
+        "The 7 questions the paper lists under 1.2 are listed separately here, "
+        "as 1.2a to 1.2g."
+    )
+    # Finding another reworded question later leaves the published set as it is.
+    more = cmd.terms_from(source, "v1", adapted=frozenset({"1.2", "9.3"}))
+    assert term(more, "set").definition == definition
 
 
 def test_every_section_and_question_belongs_to_the_set(terms):
@@ -130,10 +154,21 @@ def test_every_section_and_question_belongs_to_the_set(terms):
         assert (URIRef(t.iri), SKOS.inScheme, URIRef(V1)) in assertion
 
 
-def test_every_term_is_derived_from_the_paper(terms):
+def test_every_term_is_quoted_or_derived_from_the_paper(source):
+    """Word-for-word questions are quotations; our own wording is derived."""
+    terms = cmd.terms_from(source, "v1", adapted=frozenset({"2.1"}))
     for t in terms:
-        _, provenance, _ = graphs(t)
-        assert (cmd.TEMP.assertion, PROV.wasDerivedFrom, PAPER) in provenance
+        _, provenance, pubinfo = graphs(t)
+        quoted = (cmd.TEMP.assertion, PROV.wasQuotedFrom, PAPER) in provenance
+        derived = (cmd.TEMP.assertion, PROV.wasDerivedFrom, PAPER) in provenance
+        assert (quoted, derived) == (not t.adapted, t.adapted), t.key
+        # No template describes a quotation, so a quoted one claims none.
+        claims_template = any(
+            pubinfo.objects(None, cmd.NT.wasCreatedFromProvenanceTemplate)
+        )
+        assert claims_template == t.adapted, t.key
+    assert next(t for t in terms if t.key == "2.1").adapted
+    assert not next(t for t in terms if t.key == "1.1").adapted
 
 
 def test_only_our_own_wording_is_attributed_to_the_publisher(source):
@@ -261,13 +296,17 @@ def test_a_dry_run_lists_every_term_and_sends_nothing(monkeypatch):
 
     monkeypatch.setattr(cmd.requests, "post", no_network)
     out = StringIO()
+    lookups = sorted(settings.BASE_DIR.glob("nanopubs_ToxTemp_v1.*.json"))
+    before = [(path, path.read_bytes()) for path in lookups]
 
     call_command("publish_question_nanopubs", "--label", "v1", stdout=out)
 
     assert "89 terms" in out.getvalue()
     assert "1.2g" in out.getvalue()
     assert V1 in out.getvalue()
-    assert not list(settings.BASE_DIR.glob("nanopubs_ToxTemp_v1.*.json"))
+    # It writes no lookup file and leaves an existing one (a real release) alone.
+    lookups = sorted(settings.BASE_DIR.glob("nanopubs_ToxTemp_v1.*.json"))
+    assert [(path, path.read_bytes()) for path in lookups] == before
 
 
 @pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
@@ -319,13 +358,16 @@ def test_a_rerun_after_a_failure_publishes_nothing_twice(source, tmp_path):
     assert len(sent) == 6
     assert len(set(sent)) == 5
     assert sent[3] == sent[2]
-    assert lookup["1.1"] | {"nanopub": None} == {
+    assert lookup["1.1"] | {"nanopub": None, "trig": None} == {
         "iri": f"{V1}/1.1",
         "label": "1.1 Descriptive full-text title",
         "definition": term(terms, "1.1").definition,
         "nanopub": None,
+        "trig": None,
     }
     assert lookup["1.1"]["nanopub"].startswith("https://w3id.org/np/RA")
+    # The record keeps the exact bytes that went out.
+    assert {entry["trig"] for entry in lookup.values()} == set(sent)
     assert V1 in sent[-1]  # the index points at the set
     today = datetime.now(timezone.utc).date().isoformat()
     index = Dataset()
@@ -337,3 +379,79 @@ def test_a_rerun_after_a_failure_publishes_nothing_twice(source, tmp_path):
     assert [o for p, o in about_release if p == RDFS.label] == [
         Literal(f"ToxTempAssistant question set v1, published {today}")
     ]
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_a_term_on_the_network_but_not_in_the_file_is_never_signed_again(
+    source, tmp_path
+):
+    """A checkout without the lookup file must not publish second versions."""
+    nanopub = pytest.importorskip("nanopub")
+    profile = nanopub.Profile(agent_id=str(ORCID), name="Test Person")
+    terms = cmd.terms_from(source, "v1", adapted=frozenset())[:3]  # set, 1, 1.1
+    lookup_path = tmp_path / "lookup.json"
+    sent = []
+
+    with pytest.raises(ValueError, match="not in lookup.json"):
+        cmd.publish(
+            terms,
+            profile,
+            lookup_path,
+            sent.append,
+            introduced={V1: "https://w3id.org/np/RA-from-another-checkout"},
+        )
+    assert sent == []
+    assert not lookup_path.exists()
+
+    # What the file records is no obstacle.
+    cmd.publish(terms, profile, lookup_path, sent.append)
+    lookup = json.loads(lookup_path.read_text())
+    on_network = {e["iri"]: e["nanopub"] for e in lookup.values() if "iri" in e}
+    cmd.publish(terms, profile, lookup_path, sent.append, introduced=on_network)
+    assert len(sent) == 4  # 3 terms and the index, once
+
+
+def test_a_second_run_at_the_same_time_is_refused(tmp_path):
+    lookup_path = tmp_path / "lookup.json"
+
+    with cmd._one_run_at_a_time(lookup_path):
+        with pytest.raises(ValueError, match="Another run"):
+            cmd.publish([], None, lookup_path, lambda trig: None)
+
+
+def test_only_takes_the_named_terms_with_their_section_and_the_set(terms):
+    assert cmd.with_ancestors(terms, {"5.2"}) == {"set", "5", "5.2"}
+    assert cmd.with_ancestors(terms, {"1.2c", "5.2"}) == {
+        "set", "1", "1.2", "1.2c", "5", "5.2",
+    }  # fmt: skip
+    with pytest.raises(ValueError, match="has no 99.9"):
+        cmd.with_ancestors(terms, {"99.9"})
+
+
+def test_only_refuses_a_number_the_question_set_does_not_have():
+    with pytest.raises(CommandError, match="has no 99.9"):
+        call_command("publish_question_nanopubs", "--label", "v1", "--only", "99.9")
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_a_first_few_questions_get_no_release_until_all_are_published(source, tmp_path):
+    nanopub = pytest.importorskip("nanopub")
+    profile = nanopub.Profile(agent_id=str(ORCID), name="Test Person")
+    # set, 1, 1.1, 1.2, 1.2a, 1.2b
+    terms = cmd.terms_from(source, "v1", adapted=frozenset())[:6]
+    lookup_path = tmp_path / "lookup.json"
+    sent = []
+
+    cmd.publish(terms, profile, lookup_path, sent.append, only={"1.2a"})
+
+    assert list(json.loads(lookup_path.read_text())) == ["set", "1", "1.2", "1.2a"]
+    assert len(sent) == 4  # no release yet
+
+    cmd.publish(terms, profile, lookup_path, sent.append)
+
+    lookup = json.loads(lookup_path.read_text())
+    assert list(lookup) == ["set", "1", "1.2", "1.2a", "1.1", "1.2b", "index"]
+    assert len(sent) == 7
+    assert all(lookup[t.key]["nanopub"] in sent[-1] for t in terms)  # the release

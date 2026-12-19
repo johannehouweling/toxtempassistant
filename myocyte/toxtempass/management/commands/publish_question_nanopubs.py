@@ -9,9 +9,13 @@ A nanopublication can never be deleted, and a published question set is frozen.
 See "Question identifiers" in CLAUDE.md before publishing to the live network.
 """
 
+import fcntl
 import json
+import os
 import re
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +37,7 @@ if TYPE_CHECKING:  # the optional group; only imported when publishing
 TEMP = Namespace("http://purl.org/nanopub/temp/np/")
 NPX = Namespace("http://purl.org/nanopub/x/")
 NT = Namespace("https://w3id.org/np/o/ntemplate/")
+CITO = Namespace("http://purl.org/spar/cito/")
 
 PAPER = URIRef(Config.reference_toxtemp)
 CC_BY = URIRef("https://creativecommons.org/licenses/by/4.0/")
@@ -50,9 +55,6 @@ TOXTEMP_RECORD = URIRef(
 CONCEPT_TEMPLATE = URIRef(
     "https://w3id.org/np/RAVkBlSMygOmiOpUzCtYTTR15vHQQ9V7bwLvOAfNL17lE"
 )  # "Defining a new SKOS concept"
-DERIVED_TEMPLATE = URIRef(
-    "https://w3id.org/np/RAHKGU7g81YLKWl0S7g0oKdiRD5LhcPFMjVkAgLnipR_g"
-)  # "Derived from an external entity"
 ATTRIBUTED_AND_DERIVED_TEMPLATE = URIRef(
     "http://purl.org/np/RAefFjYMSnydcZtTqdT8TG8rJeJa76ryG7h10VHQiWKgY"
 )  # "Attributed to myself/others and (partly) derived from existing entities"
@@ -61,18 +63,24 @@ PUBINFO_TEMPLATES = (
     URIRef("https://w3id.org/np/RA-N4_kFxcruvBTlo1yJv29E4SLOXsx5KO_th69PprMrA"),
 )  # "License", "Creator"
 
+# Asked before a live run whether any IRI of the set is already introduced.
+QUERY_SERVICE = "https://query.knowledgepixels.com/repo/full"
+
 # Per question set: the questions whose wording differs from Krebs et al. 2019.
 # They are attributed to the publisher as well as derived from the paper, which
 # is how CC BY's "indicate if changes were made" is met. A question set gets an
 # entry here once its file has been compared with the paper; until then
 # publishing it to the live network is refused.
 #
-# v1, confirmed by the maintainer on 2026-11-17: compared with a filled-in copy
-# of the original template (evaluation/real_world/input_files/hNPT), not with
-# the paper's own file. All 70 titles and 76 of 77 question texts match, apart
-# from straight instead of curly quotes in 2.3, 5.10 and 7.7. Only the main
-# question of 1.2 is reworded; its seven sub-questions are the paper's sentences,
-# split into separate items here.
+# v1, compared on 2026-12-19 with the questionnaire the paper prints (Box 1,
+# pp. 685-692): all 11 section titles and 70 question titles match. Of the 77
+# question texts only 1.2's lead-in is reworded; its seven sub-questions are the
+# paper's items, listed separately. 9.3 had lost its last three questions and
+# 4.9 a capital letter; both were restored from the paper (migration 0051). The
+# rest match apart from typography (single for double quotes in 2.3, 5.10 and
+# 7.7, a Greek mu for the micro sign in 4.3), and 2.4 quotes only its first two
+# sentences (the app keeps the rest as guidance). An earlier comparison, with a
+# ToxTempAssistant export, could not see any of this.
 ADAPTED_QUESTIONS: dict[str, frozenset[str]] = {"v1": frozenset({"1.2"})}
 
 
@@ -148,7 +156,7 @@ def terms_from(data: dict[str, Any], label: str, adapted: frozenset[str]) -> lis
         key="set",
         kind="set",
         label=f"ToxTempAssistant question set {label}",
-        definition=_set_definition(adapted, terms),
+        definition=_set_definition(terms),
         iri=scheme,
         top_concepts=tuple(t.iri for t in terms if t.kind == "section"),
     )
@@ -161,18 +169,25 @@ def terms_from(data: dict[str, Any], label: str, adapted: frozenset[str]) -> lis
     return terms
 
 
-def _set_definition(adapted: frozenset[str], terms: list[Term]) -> str:
+def _set_definition(terms: list[Term]) -> str:
+    # Published with the first term and frozen from then on, so it states nothing
+    # a later term could contradict: whether a question quotes the paper is said
+    # by that question's own provenance.
     definition = (
         "The questions ToxTempAssistant uses to describe cell-based toxicological "
         "test methods: the questions of the ToxTemp template (Krebs et al., ALTEX "
-        f"2019, {PAPER}), with ToxTemp's own numbering."
+        f"2019, {PAPER}), with ToxTemp's own numbering. Each question's provenance "
+        "says whether it quotes the paper or is worded differently."
     )
-    if adapted:
-        definition += f" Worded differently from the paper: {', '.join(sorted(adapted))}."
-    if any(t.kind == "subquestion" for t in terms):
+    by_iri = {t.iri: t for t in terms}
+    split: dict[str, list[str]] = {}
+    for t in terms:
+        if t.kind == "subquestion":
+            split.setdefault(by_iri[t.parent_iri].key, []).append(t.key)
+    for key, parts in split.items():
         definition += (
-            " Questions the paper asks together under one number are listed "
-            "separately here, with a letter added to the number."
+            f" The {len(parts)} questions the paper lists under {key} are listed "
+            f"separately here, as {parts[0]} to {parts[-1]}."
         )
     return definition
 
@@ -199,9 +214,11 @@ def build_graphs(term: Term, orcid: URIRef, name: str) -> tuple[Graph, Graph, Gr
     assertion.add((node, SKOS.prefLabel, Literal(term.label)))
     assertion.add((node, SKOS.definition, Literal(term.definition)))
     if is_set:
-        # Cited by its DOI, not by the file's reference string, whose page range
-        # is wrong.
-        assertion.add((node, DCTERMS.source, PAPER))
+        # Cited by its DOI: the file's reference string gives only the pages of
+        # Box 1, the questionnaire (685-692), not the article's (682-699).
+        # A typed citation (CiTO): the set is derived from the paper.
+        assertion.bind("cito", CITO)
+        assertion.add((node, CITO.citesAsSourceDocument, PAPER))
         assertion.add((node, DCTERMS.conformsTo, TOXTEMP_RECORD))
         for section in term.top_concepts:
             assertion.add((node, SKOS.hasTopConcept, URIRef(section)))
@@ -212,10 +229,14 @@ def build_graphs(term: Term, orcid: URIRef, name: str) -> tuple[Graph, Graph, Gr
 
     # The paper's authors wrote the questions; the publisher is named only for
     # wording that is not theirs.
+    # A question copied word for word is a quotation of the paper; wording that
+    # is ours is derived from it, and attributed to the publisher as well.
     provenance = Graph()
-    provenance.add((TEMP.assertion, PROV.wasDerivedFrom, PAPER))
     if term.adapted:
+        provenance.add((TEMP.assertion, PROV.wasDerivedFrom, PAPER))
         provenance.add((TEMP.assertion, PROV.wasAttributedTo, orcid))
+    else:
+        provenance.add((TEMP.assertion, PROV.wasQuotedFrom, PAPER))
 
     pubinfo = Graph()
     pubinfo.add((this, DCTERMS.creator, orcid))
@@ -224,17 +245,14 @@ def build_graphs(term: Term, orcid: URIRef, name: str) -> tuple[Graph, Graph, Gr
     pubinfo.add((this, NPX.introduces, node))
     pubinfo.add((this, NPX.hasNanopubType, rdf_type))
     pubinfo.add((orcid, FOAF.name, Literal(name)))
-    if not is_set:
+    if not is_set:  # no template fits the question set's assertion
         pubinfo.add((this, NT.wasCreatedFromTemplate, CONCEPT_TEMPLATE))
+    if term.adapted:  # no template describes a quotation
         pubinfo.add(
-            (
-                this,
-                NT.wasCreatedFromProvenanceTemplate,
-                ATTRIBUTED_AND_DERIVED_TEMPLATE if term.adapted else DERIVED_TEMPLATE,
-            )
+            (this, NT.wasCreatedFromProvenanceTemplate, ATTRIBUTED_AND_DERIVED_TEMPLATE)
         )
-        for template in PUBINFO_TEMPLATES:
-            pubinfo.add((this, NT.wasCreatedFromPubinfoTemplate, template))
+    for template in PUBINFO_TEMPLATES:
+        pubinfo.add((this, NT.wasCreatedFromPubinfoTemplate, template))
     return assertion, provenance, pubinfo
 
 
@@ -300,22 +318,85 @@ def export_problems(terms: list[Term], document: dict[str, Any]) -> list[str]:
     return problems
 
 
+def with_ancestors(terms: list[Term], keys: set[str]) -> set[str]:
+    """Return these terms' keys with those of their sections and the set.
+
+    A question is published with what it points at, so its links resolve.
+    """
+    by_iri = {term.iri: term for term in terms}
+    by_key = {term.key: term for term in terms}
+    if unknown := sorted(keys - set(by_key)):
+        raise ValueError(f"The question set has no {', '.join(unknown)}.")
+    selected = {"set"}
+    for key in keys:
+        term = by_key[key]
+        while term is not None:
+            selected.add(term.key)
+            term = by_iri.get(term.parent_iri)
+    return selected
+
+
+@contextmanager
+def _one_run_at_a_time(lookup_path: Path) -> Iterator[None]:
+    """Refuse a second run on a lookup file while one is going on.
+
+    Two runs at once would each sign the same terms: two versions of each.
+    """
+    lock = Path(tempfile.gettempdir()) / f"{lookup_path.name}.lock"
+    with open(lock, "w") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(f"Another run is publishing {lookup_path.name}.") from None
+        yield
+
+
 def publish(
     terms: list[Term],
     profile: "Profile",
     lookup_path: Path,
     post: Callable[[str], None],
-) -> dict[str, dict[str, str]]:
+    only: set[str] | None = None,
+    introduced: dict[str, str] | None = None,
+) -> dict[str, dict[str, Any]]:
     """Sign and send every term the lookup file does not hold yet, then the index.
+
+    ``only`` limits this run to those terms, with their sections and the set. The
+    index, which is the release, follows only once every term is published, so a
+    later run without ``only`` completes the set.
+
+    ``introduced`` maps the IRIs of this set that the network already introduces
+    to the nanopublication that does. One the lookup file does not record stops
+    the run: publishing it again would make a second, permanent version.
 
     Safe to run again after any failure: nothing is published twice. Refuses to
     touch a question set whose published wording or terms have changed.
     """
+    with _one_run_at_a_time(lookup_path):
+        return _publish(terms, profile, lookup_path, post, only, introduced or {})
+
+
+def _publish(
+    terms: list[Term],
+    profile: "Profile",
+    lookup_path: Path,
+    post: Callable[[str], None],
+    only: set[str] | None,
+    introduced: dict[str, str],
+) -> dict[str, dict[str, Any]]:
+    selected = with_ancestors(terms, only) if only else {t.key for t in terms}
     lookup = json.loads(lookup_path.read_text()) if lookup_path.exists() else {}
     if problems := frozen_problems(terms, lookup):
         raise ValueError(
             f"A published question set is frozen: {'; '.join(problems)}. "
             "Put the change in a new question set version."
+        )
+    recorded = {e["iri"]: e["nanopub"] for e in lookup.values() if "iri" in e}
+    if unknown := sorted(i for i, np in introduced.items() if recorded.get(i) != np):
+        raise ValueError(
+            f"Already on the network but not in {lookup_path.name}: "
+            f"{', '.join(unknown)}. Restore that file from git; publishing these "
+            "again would make second versions."
         )
 
     from nanopub import Nanopub, NanopubConf, NanopubIndex  # optional group
@@ -324,31 +405,38 @@ def publish(
     orcid = URIRef(profile.agent_id)
 
     def save() -> None:
-        lookup_path.write_text(json.dumps(lookup, indent=2) + "\n")
+        # Replaced in one step, so an interrupted save never leaves half a file.
+        draft = lookup_path.with_name(f".{lookup_path.name}.draft")
+        with open(draft, "w") as file:
+            file.write(json.dumps(lookup, indent=2) + "\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(draft, lookup_path)
 
     def deliver(key: str) -> None:
-        post(lookup[key]["pending"])
+        post(lookup[key]["trig"])
         del lookup[key]["pending"]
         save()
 
     def send(key: str, signed: "Nanopub", **entry: str) -> None:
-        # Written down before it is sent. If the answer is lost on the way back,
-        # the rerun sends these same bytes again (same hash, so the registry
-        # holds one nanopublication) instead of signing a second one, which
-        # would be a second, undeletable version of the same term.
+        # Written down, signed bytes included, before it is sent. If the answer
+        # is lost on the way back, the rerun sends these same bytes again (same
+        # hash, so the registry holds one nanopublication) instead of signing a
+        # second one, which would be a second, undeletable version of the term.
         lookup[key] = {
             **entry,
             "nanopub": signed.source_uri,
-            "pending": signed.rdf.serialize(format="trig"),
+            "trig": signed.rdf.serialize(format="trig"),
+            "pending": True,
         }
         save()
         deliver(key)
 
-    for key in [key for key, entry in lookup.items() if "pending" in entry]:
+    for key in [key for key, entry in lookup.items() if entry.get("pending")]:
         deliver(key)
 
     for term in terms:
-        if term.key in lookup:
+        if term.key in lookup or term.key not in selected:
             continue
         assertion, provenance, pubinfo = build_graphs(term, orcid, profile.name)
         pubinfo.add((TEMP[""], DCTERMS.created, _now()))
@@ -358,7 +446,7 @@ def publish(
         signed.sign()
         send(term.key, signed, iri=term.iri, label=term.label, definition=term.definition)
 
-    if "index" not in lookup:
+    if "index" not in lookup and all(term.key in lookup for term in terms):
         the_set, day = terms[0], datetime.now(timezone.utc).date().isoformat()
         title = f"{the_set.label}, published {day}"
         # ponytail: one index holds up to 1100 nanopublications; a larger set
@@ -390,10 +478,47 @@ def _now() -> Literal:
     return Literal(now.replace("+00:00", "Z"), datatype=XSD.dateTime)
 
 
+def introduced_on_network(scheme_iri: str) -> dict[str, str]:
+    """Return the IRIs of this question set that live nanopublications introduce.
+
+    Maps each to the nanopublication that introduces it; retracted and superseded
+    ones are left out.
+    """
+    query = (
+        "PREFIX npx: <http://purl.org/nanopub/x/> SELECT ?iri ?np WHERE { "
+        "GRAPH ?g { ?np npx:introduces ?iri } "
+        f'FILTER(?iri = <{scheme_iri}> || STRSTARTS(STR(?iri), "{scheme_iri}/")) '
+        "FILTER NOT EXISTS { GRAPH <http://purl.org/nanopub/admin/graph> "
+        "{ ?newer npx:invalidates ?np } } }"
+    )
+    response = requests.get(
+        QUERY_SERVICE,
+        params={"query": query},
+        headers={"Accept": "application/sparql-results+json"},
+        timeout=120,
+    )
+    response.raise_for_status()
+    rows = response.json()["results"]["bindings"]
+    return {row["iri"]["value"]: row["np"]["value"] for row in rows}
+
+
+def _served(server: str, nanopub: str) -> bool:
+    """Tell whether the registry serves this nanopublication."""
+    try:
+        response = requests.get(
+            server + nanopub.rsplit("/", 1)[-1],
+            headers={"Accept": "application/trig"},
+            timeout=30,
+        )
+    except requests.RequestException:
+        return False
+    return response.status_code == 200
+
+
 def _trig(term: Term, orcid: URIRef, name: str) -> str:
     """Show a term as the unsigned nanopublication it would become."""
     dataset = Dataset()
-    for prefix, namespace in (("sub", TEMP), ("npx", NPX), ("nt", NT)):
+    for prefix, namespace in (("sub", TEMP), ("npx", NPX), ("nt", NT), ("cito", CITO)):
         dataset.bind(prefix, namespace)
     parts = zip(
         ("assertion", "provenance", "pubinfo"),
@@ -429,6 +554,13 @@ class Command(BaseCommand):
             "its sections and questions differ from the file, and publishes nothing.",
         )
         parser.add_argument(
+            "--only",
+            metavar="NUMBERS",
+            help="Comma-separated question numbers, e.g. 1.1,5.2: publish only these, "
+            "with their sections and the set. The release (index) waits until every "
+            "question is published.",
+        )
+        parser.add_argument(
             "--publish",
             choices=("test", "live"),
             help="Sign with the key in ~/.nanopub and publish to this network. "
@@ -454,6 +586,16 @@ class Command(BaseCommand):
             raise CommandError(f"Could not find {path.name}") from None
         except ValueError as error:
             raise CommandError(str(error)) from None
+        only = None
+        if options["only"]:
+            only = {key.strip() for key in options["only"].split(",") if key.strip()}
+            try:
+                selected = with_ancestors(terms, only)
+            except ValueError as error:
+                raise CommandError(str(error)) from None
+            terms_now = [term for term in terms if term.key in selected]
+        else:
+            terms_now = terms
 
         if options["compare_export"]:
             document = json.loads(Path(options["compare_export"]).read_text())
@@ -468,7 +610,7 @@ class Command(BaseCommand):
             )
             return
         if not network:
-            self._dry_run(label, terms)
+            self._dry_run(label, terms_now)
             return
 
         try:
@@ -487,11 +629,22 @@ class Command(BaseCommand):
         except ProfileError as error:
             raise CommandError(f"No signing key found in ~/.nanopub: {error}") from None
 
-        server = TEST_NANOPUB_REGISTRY_URL
+        lookup_path = question_iris.lookup_path(label, network)
+        before = json.loads(lookup_path.read_text()) if lookup_path.exists() else {}
+        server, introduced = TEST_NANOPUB_REGISTRY_URL, None
         if network == "live":
             server = NANOPUB_REGISTRY_URLS[0]
+            try:  # the query service holds the live network only
+                introduced = introduced_on_network(terms[0].iri)
+            except (requests.RequestException, KeyError, ValueError) as error:
+                raise CommandError(
+                    f"Could not ask {QUERY_SERVICE} what is already published "
+                    f"({error}). Nothing was signed or sent."
+                ) from None
+            new = len([term for term in terms_now if term.key not in before])
+            release = " and an index" if only is None and "index" not in before else ""
             self.stdout.write(
-                f"This signs {len(terms)} nanopublications and an index as "
+                f"This signs {new} nanopublications{release} as "
                 f"{profile.agent_id} and publishes them to {server}.\n"
                 "They can never be deleted."
             )
@@ -504,25 +657,45 @@ class Command(BaseCommand):
                 data=trig.encode(),
                 headers={"Content-Type": "application/trig"},
                 timeout=60,
+                allow_redirects=False,  # a redirect would turn the POST into a GET
             )
-            response.raise_for_status()
+            if response.status_code != 201:  # a registry's answer once it is stored
+                raise requests.HTTPError(
+                    f"{response.status_code} {response.reason}: {response.text[:300]}",
+                    response=response,
+                )
 
-        lookup_path = question_iris.lookup_path(label, network)
         try:
-            lookup = publish(terms, profile, lookup_path, post)
+            lookup = publish(
+                terms, profile, lookup_path, post, only=only, introduced=introduced
+            )
         except ValueError as error:
             raise CommandError(str(error)) from None
         except requests.RequestException as error:
             raise CommandError(
                 f"Stopped: {error}\nWhat was published is recorded in "
-                f"{lookup_path.name}. Run the same command again to continue."
+                f"{lookup_path.name}. Run the same command again to continue. If the "
+                "registry keeps refusing the same nanopublication, read 'Question "
+                "identifiers' in CLAUDE.md before changing that file."
             ) from None
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"{len(lookup) - 1} terms and the index are on the {network} "
-                f"network; they are recorded in {lookup_path.name}."
+        published = len([key for key in lookup if key != "index"])
+        where = f"on the {network} network, recorded in {lookup_path.name}"
+        if "index" in lookup:
+            message = f"All {published} terms and the index (the release) are {where}."
+        else:
+            message = (
+                f"{published} of {len(terms)} terms are {where}. "
+                "The release (index) follows once all are."
             )
-        )
+        self.stdout.write(self.style.SUCCESS(message))
+        sent = [entry["nanopub"] for key, entry in lookup.items() if key not in before]
+        if missing := [nanopub for nanopub in sent if not _served(server, nanopub)]:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"Accepted, but not served by {server} yet; check again later: "
+                    + ", ".join(missing)
+                )
+            )
 
     def _dry_run(self, label: str, terms: list[Term]) -> None:
         orcid = URIRef("https://orcid.org/0000-0002-1825-0097")  # ORCID's example iD
