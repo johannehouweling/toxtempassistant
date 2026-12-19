@@ -110,7 +110,9 @@ def guidance_paragraphs(title: object) -> list[str]:
     Usage: {% for paragraph in subsection.title|guidance_paragraphs %}
     """
     text = _question_guidance().get((str(title).strip() if title else ""), "")
-    return [p.strip() for p in _NE_SPLIT.split(text) if p.strip()]
+    # A line of its own in the file is a paragraph of its own, as in the paper.
+    lines = text.split("\n")
+    return [p.strip() for line in lines for p in _NE_SPLIT.split(line) if p.strip()]
 
 
 @register.filter()
