@@ -5,6 +5,7 @@ sign use a key made for the test and need the optional ``nanopub`` group.
 """
 
 import json
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timezone
 from io import StringIO
@@ -462,11 +463,20 @@ def test_the_network_query_counts_only_valid_introductions_of_this_set():
     def np(name):
         return f"https://w3id.org/np/{name}"
 
-    def introduction(name, iri):
+    def signed(name, key, pubinfo):
         this = np(name)
         return (
             f"<{this}/Head> {{ <{this}> np:hasPublicationInfo <{this}/info> . }}"
-            f"<{this}/info> {{ <{this}> npx:introduces <{iri}> . }}"
+            f"<{this}/info> {{ <{this}> {pubinfo} . }}"
+            f'npa:graph {{ <{this}> npa:hasValidSignatureForPublicKeyHash "{key}" . }}'
+        )
+
+    def introduction(name, iri, key="ours"):
+        return signed(name, key, f"npx:introduces <{iri}>")
+
+    def invalidates(newer, older, key):
+        return signed(newer, key, "a npx:Nanopub") + (
+            f"npa:graph {{ <{np(newer)}> npx:invalidates <{np(older)}> . }}"
         )
 
     network = Dataset()
@@ -474,44 +484,76 @@ def test_the_network_query_counts_only_valid_introductions_of_this_set():
         format="trig",
         data="@prefix np: <http://www.nanopub.org/nschema#> ."
         "@prefix npx: <http://purl.org/nanopub/x/> ."
+        "@prefix npa: <http://purl.org/nanopub/admin/> ."
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> ."
         + introduction("RA-ours", f"{V1}/5.2")
+        # superseded with the key that signed it: gone
         + introduction("RA-superseded", f"{V1}/5.3")
-        + "<http://purl.org/nanopub/admin/graph> "
-        f"{{ <{np('RA-newer')}> npx:invalidates <{np('RA-superseded')}> . }}"
+        + invalidates("RA-newer", "RA-superseded", key="ours")
+        # 'retracted' by someone else's key: still there
+        + introduction("RA-kept", f"{V1}/5.4")
+        + invalidates("RA-stranger", "RA-kept", key="theirs")
+        # another question set, and a claim inside someone's assertion
         + introduction("RA-v10", f"{V1}0/1.1")
-        # a claim inside someone's assertion is not an introduction
-        + f"<{np('RA-other')}/assertion> {{ <{np('x')}> npx:introduces <{V1}/9.9> . }}",
+        + f"<{np('RA-other')}/assertion> {{ <{np('x')}> npx:introduces <{V1}/9.9> . }}"
+        # the release of this set counts, another set's does not
+        + signed("RA-release", "ours", f"a npx:NanopubIndex ; rdfs:seeAlso <{V1}>")
+        + signed("RA-v2-release", "ours", f"a npx:NanopubIndex ; rdfs:seeAlso <{V1}0>"),
     )
 
     rows = {(str(r.iri), str(r.np)) for r in network.query(cmd.introductions_query(V1))}
 
-    assert rows == {(f"{V1}/5.2", np("RA-ours"))}
+    assert rows == {
+        (f"{V1}/5.2", np("RA-ours")),
+        (f"{V1}/5.4", np("RA-kept")),
+        ("index", np("RA-release")),
+    }
 
 
 @pytest.fixture
 def live(monkeypatch, tmp_path):
-    """The command against a made-up live network: nothing leaves the machine."""
+    """The command against a made-up live network: nothing leaves the machine.
+
+    The registry posted to answers ``statuses`` in turn (201 once they run out).
+    The other registry serves what was posted, except the codes in ``unserved``;
+    with ``late`` set, each nanopublication shows up only at its second ask.
+    """
     nanopub = pytest.importorskip("nanopub")
+    from nanopub.definitions import NANOPUB_REGISTRY_URLS
+
     profile = nanopub.Profile(agent_id=str(ORCID), name="Test Person")
     record = tmp_path / "nanopubs_ToxTemp_v1.live.json"
     state = SimpleNamespace(
-        record=record, posts=[], prompts=[], status=201, network={}, query=None
-    )
+        record=record, posts=[], prompts=[], statuses=[], network={}, query=None,
+        reads=[], sleeps=[], unserved=set(), late=False,
+    )  # fmt: skip
 
     def post(url, data, headers, timeout, allow_redirects=True):
-        state.posts.append({"url": url, "redirects": allow_redirects, "trig": data})
-        return SimpleNamespace(status_code=state.status, reason="", text="")
+        trig = data.decode()
+        state.posts.append({"url": url, "redirects": allow_redirects, "trig": trig})
+        status = state.statuses.pop(0) if state.statuses else 201
+        return SimpleNamespace(status_code=status, reason="", text="")
 
     def get(url, params=None, headers=None, timeout=None):
-        if url != cmd.QUERY_SERVICE:
-            return SimpleNamespace(status_code=200)  # every registry serves it
-        rows = [
-            {"iri": {"value": iri}, "np": {"value": nanopub}}
-            for iri, nanopubs in state.network.items()
-            for nanopub in nanopubs
-        ]
-        answer = state.query or {"results": {"bindings": rows}}
-        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
+        if url == cmd.QUERY_SERVICE:
+            rows = [
+                {"iri": {"value": iri}, "np": {"value": nanopub}}
+                for iri, nanopubs in state.network.items()
+                for nanopub in nanopubs
+            ]
+            answer = state.query or {"results": {"bindings": rows}}
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
+        state.reads.append(url)
+        code = url.rsplit("/", 1)[-1]
+        posted = any(code in p["trig"] for p in state.posts)
+        first_ask = state.reads.count(url) == 1
+        served = (
+            url.startswith(NANOPUB_REGISTRY_URLS[1])
+            and posted
+            and code not in state.unserved
+            and not (state.late and first_ask)
+        )
+        return SimpleNamespace(status_code=200 if served else 404)
 
     def ask(prompt):
         state.prompts.append(prompt)
@@ -521,7 +563,7 @@ def live(monkeypatch, tmp_path):
     monkeypatch.setattr(question_iris, "lookup_path", lambda label, network: record)
     monkeypatch.setattr(cmd.requests, "post", post)
     monkeypatch.setattr(cmd.requests, "get", get)
-    monkeypatch.setattr(cmd.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(cmd.time, "sleep", state.sleeps.append)
     monkeypatch.setattr("builtins.input", ask)
     return state
 
@@ -533,6 +575,10 @@ def run_live(*args):
         stdout=out,
     )  # fmt: skip
     return out.getvalue()
+
+
+def code(nanopub):
+    return nanopub.rsplit("/", 1)[-1]
 
 
 @pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
@@ -552,6 +598,11 @@ def test_a_live_run_signs_what_it_announces(live):
     assert list(record) == ["set", "1", "1.1", "5", "5.2"]
     assert not [entry for entry in record.values() if entry.get("pending")]
 
+    # The same questions again: nothing to do, and no release suggested.
+    out = run_live("--only", "1.1,5.2")
+    assert "5 of 89 terms are recorded" in out
+    assert len(live.prompts) == 1
+
     out = run_live()
 
     assert "This signs 84 nanopublications and the index (the release), as" in out
@@ -559,14 +610,45 @@ def test_a_live_run_signs_what_it_announces(live):
     assert "index" in json.loads(live.record.read_text())
 
     # With the release out there is nothing to do, and nothing is asked.
-    assert "Nothing to publish" in run_live()
+    assert "holds the whole release" in run_live()
     assert len(live.prompts) == 2
 
 
 @pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
 @pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_each_delivered_nanopublication_is_read_back_from_the_other_registry(live):
+    from nanopub.definitions import NANOPUB_REGISTRY_URLS
+
+    live.late = True  # the other registry copies them a moment later
+
+    out = run_live("--only", "1.1")
+
+    record = json.loads(live.record.read_text())
+    assert {code(url) for url in live.reads} == {
+        code(entry["nanopub"]) for entry in record.values()
+    }
+    assert all(url.startswith(NANOPUB_REGISTRY_URLS[1]) for url in live.reads)
+    assert live.sleeps == [30]  # one wait for the whole run, not one per item
+    assert "does not serve" not in out
+
+    # One that never shows up is named.
+    live.late, live.reads[:] = False, []
+    live.statuses = [201, 500]  # a run that stops still reads back what got its 201
+    with pytest.raises(CommandError, match="Stopped: 500"):
+        run_live("--only", "5.2")  # section 5 goes, then 5.2 fails
+    record = json.loads(live.record.read_text())
+    assert code(record["5"]["nanopub"]) in {code(url) for url in live.reads}
+    pending = record["5.2"]
+    assert pending["pending"] is True
+    live.unserved.add(code(pending["nanopub"]))
+    out = run_live("--only", "5.2")  # sends 5.2 again
+    assert f"does not serve these yet; check again later: {pending['nanopub']}" in out
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
 def test_a_refused_nanopublication_stays_pending_and_goes_again_unchanged(live):
-    live.status = 200  # not 201: not known to be stored
+    live.statuses = [200]  # not 201: not known to be stored
 
     with pytest.raises(CommandError, match="Stopped: 200"):
         run_live("--only", "1.1")
@@ -575,7 +657,6 @@ def test_a_refused_nanopublication_stays_pending_and_goes_again_unchanged(live):
     assert list(record) == ["set"]
     assert record["set"]["pending"] is True
 
-    live.status = 201
     out = run_live("--only", "1.1")
 
     assert "This signs 2 nanopublications and sends 1 signed earlier again" in out
@@ -583,24 +664,52 @@ def test_a_refused_nanopublication_stays_pending_and_goes_again_unchanged(live):
     assert not json.loads(live.record.read_text())["set"].get("pending")
 
 
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
 @pytest.mark.parametrize(
     ("setup", "refusal"),
     [
-        ("network", "Already on the network"),
+        ("other checkout", "Already on the network"),
+        ("second version", "more than one nanopublication"),
+        ("second release", "Already on the network.*index"),
         ("garbled record", "not valid JSON"),
+        ("record of the wrong shape", "not a record of entries"),
+        ("garbled signed set", "does not parse"),
         ("garbled answer", "Could not ask"),
+        ("empty --only", "needs at least one question number"),
+        ("run going on", "Another run"),
     ],
 )
 def test_a_live_run_refuses_before_asking(live, setup, refusal):
-    if setup == "network":
+    args = ["--only", "1.1"]
+    if setup in ("second version", "second release", "garbled signed set"):
+        run_live(*args)  # a first, recorded run
+        record = json.loads(live.record.read_text())
+        live.network = {e["iri"]: {e["nanopub"]} for e in record.values()}
+        live.prompts[:], live.posts[:] = [], []
+    if setup == "other checkout":
         live.network = {V1: {"https://w3id.org/np/RA-from-another-checkout"}}
+    elif setup == "second version":
+        live.network[V1].add("https://w3id.org/np/RA-copy")
+    elif setup == "second release":
+        live.network["index"] = {"https://w3id.org/np/RA-release-elsewhere"}
     elif setup == "garbled record":
         live.record.write_text("<<<<<<< HEAD\n")
-    else:
+    elif setup == "record of the wrong shape":
+        live.record.write_text("[]")
+    elif setup == "garbled signed set":
+        record["set"]["trig"] = record["set"]["trig"][:200]
+        live.record.write_text(json.dumps(record))
+    elif setup == "garbled answer":
         live.query = {"results": []}
+    elif setup == "empty --only":
+        args = ["--only", " , "]
 
-    with pytest.raises(CommandError, match=refusal):
-        run_live("--only", "1.1")
+    with ExitStack() as held:
+        if setup == "run going on":
+            held.enter_context(cmd._one_run_at_a_time(live.record))
+        with pytest.raises(CommandError, match=refusal):
+            run_live(*args)
 
     assert live.prompts == []
     assert live.posts == []

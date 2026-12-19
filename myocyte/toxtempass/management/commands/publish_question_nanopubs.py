@@ -85,10 +85,10 @@ SET_NAME = "ToxTemp question set"
 # paper's items, listed separately. 9.3 had lost its last three questions and
 # 4.9 a capital letter; both were restored from the paper (migration 0051). The
 # rest match apart from typography (single for double quotes in 2.3, 5.10 and
-# 7.7, a Greek mu for the micro sign in 4.3, EC50 without its subscript in 7.3
-# and 7.4), and 2.4 quotes only its first two sentences; the rest of 2.4 is the
-# app's guidance, which is not published. An earlier comparison, with a
-# ToxTempAssistant export, could not see any of this.
+# 7.7, a Greek mu for the micro sign in 4.3, EC10 and EC50 without their
+# subscripts in 6.4, 7.3 and 7.4), and 2.4 quotes only its first two sentences;
+# the rest of 2.4 is the app's guidance, which is not published. An earlier
+# comparison, with a ToxTempAssistant export, could not see any of this.
 ADAPTED_QUESTIONS: dict[str, frozenset[str]] = {"v1": frozenset({"1.2"})}
 
 
@@ -281,7 +281,14 @@ def frozen_problems(terms: list[Term], lookup: dict[str, dict]) -> list[str]:
     # The set lists its sections, so they are frozen with it even before the index.
     the_set = next((term for term in terms if term.kind == "set"), None)
     if the_set and "trig" in published.get("set", {}):
-        if _top_concepts(published["set"]["trig"]) != set(the_set.top_concepts):
+        try:
+            listed = _top_concepts(published["set"]["trig"])
+        except Exception:  # noqa: BLE001 - rdflib raises several kinds
+            raise ValueError(
+                "The set's signed TriG in the record does not parse. Restore the "
+                "record from git."
+            ) from None
+        if listed != set(the_set.top_concepts):
             problems.append("the set's sections are not the ones it was published with")
     return problems
 
@@ -293,14 +300,30 @@ def _top_concepts(trig: str) -> set[str]:
     return {str(section) for section in dataset.objects(None, SKOS.hasTopConcept)}
 
 
+def _recorded(lookup: dict[str, dict]) -> dict[str, str]:
+    """Map each IRI the record holds, and "index", to its nanopublication."""
+    recorded = {e["iri"]: e["nanopub"] for e in lookup.values() if "iri" in e}
+    if "index" in lookup:
+        recorded["index"] = lookup["index"]["nanopub"]
+    return recorded
+
+
 def unrecorded(lookup: dict[str, dict], introduced: dict[str, set[str]]) -> list[str]:
-    """List the IRIs the network has introduced other than as the lookup records.
+    """List the IRIs (and "index") the network has, but not as the lookup records.
 
     Publishing any of them would make a second, permanent version.
     """
-    recorded = {e["iri"]: e["nanopub"] for e in lookup.values() if "iri" in e}
+    recorded = _recorded(lookup)
+    return sorted(iri for iri, nps in introduced.items() if recorded.get(iri) not in nps)
+
+
+def duplicated(lookup: dict[str, dict], introduced: dict[str, set[str]]) -> list[str]:
+    """List the IRIs the network has as recorded and also as another nanopublication."""
+    recorded = _recorded(lookup)
     return sorted(
-        iri for iri, nanopubs in introduced.items() if nanopubs != {recorded.get(iri)}
+        iri
+        for iri, nps in introduced.items()
+        if recorded.get(iri) in nps and len(nps) > 1
     )
 
 
@@ -408,6 +431,11 @@ def refuse_to_publish(
             f"Already on the network, but not as {name} records it: "
             f"{', '.join(unknown)}. Restore that file from git; publishing these "
             "again would make second versions."
+        )
+    if twice := duplicated(lookup, introduced):
+        raise ValueError(
+            f"Introduced by more than one nanopublication: {', '.join(twice)}. "
+            f"Retract the ones {name} does not record, with the key that signed them."
         )
 
 
@@ -587,24 +615,31 @@ def _now() -> Literal:
 
 
 def introductions_query(scheme_iri: str) -> str:
-    """SPARQL for the IRIs of a question set that valid nanopublications introduce.
+    """SPARQL for what valid nanopublications publish of a question set.
 
-    Only a nanopublication's own publication info counts, and retracted or
-    superseded ones are left out.
+    The IRIs they introduce in their own publication info, and as "index" any
+    release (an index that names the set). Left out are those retracted or
+    superseded with the key that signed them; anyone else's word does not count.
     """
     return (
         "PREFIX np: <http://www.nanopub.org/nschema#> "
-        "PREFIX npx: <http://purl.org/nanopub/x/> SELECT ?iri ?np WHERE { "
+        "PREFIX npx: <http://purl.org/nanopub/x/> "
+        "PREFIX npa: <http://purl.org/nanopub/admin/> "
+        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "
+        "SELECT ?iri ?np WHERE { "
         "GRAPH ?head { ?np np:hasPublicationInfo ?info } "
-        "GRAPH ?info { ?np npx:introduces ?iri } "
-        f'FILTER(?iri = <{scheme_iri}> || STRSTARTS(STR(?iri), "{scheme_iri}/")) '
-        "FILTER NOT EXISTS { GRAPH <http://purl.org/nanopub/admin/graph> "
-        "{ ?newer npx:invalidates ?np } } }"
+        "{ GRAPH ?info { ?np npx:introduces ?iri } "
+        f'FILTER(?iri = <{scheme_iri}> || STRSTARTS(STR(?iri), "{scheme_iri}/")) }} '
+        "UNION { GRAPH ?info { ?np a npx:NanopubIndex ; "
+        f'rdfs:seeAlso <{scheme_iri}> }} BIND("index" AS ?iri) }} '
+        "FILTER NOT EXISTS { GRAPH npa:graph { "
+        "?newer npx:invalidates ?np ; npa:hasValidSignatureForPublicKeyHash ?key . "
+        "?np npa:hasValidSignatureForPublicKeyHash ?key } } }"
     )
 
 
 def introduced_on_network(scheme_iri: str) -> dict[str, set[str]]:
-    """Map the IRIs of this question set the live network introduces to their nanopubs."""
+    """Map what the live network publishes of this question set to its nanopubs."""
     response = requests.get(
         QUERY_SERVICE,
         params={"query": introductions_query(scheme_iri)},
@@ -644,17 +679,46 @@ def _not_served(registry: str, nanopubs: list[str]) -> list[str]:
     return missing
 
 
+def _delivered(before: dict[str, dict], after: dict[str, dict]) -> list[str]:
+    """Return the nanopublications a run delivered: new or resent, and acknowledged."""
+    return [
+        entry["nanopub"]
+        for key, entry in after.items()
+        if (key not in before or before[key].get("pending")) and not entry.get("pending")
+    ]
+
+
+def _nothing_to_do(before: dict[str, dict], terms: list[Term], name: str) -> str:
+    """Say why a run has nothing to publish, without suggesting a release it lacks."""
+    if "index" in before:
+        return f"Nothing to publish: {name} holds the whole release."
+    done = len([term for term in terms if term.key in before])
+    return (
+        f"Nothing to publish among the terms asked for. {done} of {len(terms)} terms "
+        f"are recorded in {name}; the release follows once all are."
+    )
+
+
 def _read_lookup(lookup_path: Path) -> dict[str, dict]:
     """Read the record of what was published; never guess when it is unreadable."""
     if not lookup_path.exists():
         return {}
     try:
-        return json.loads(lookup_path.read_text())
+        lookup = json.loads(lookup_path.read_text())
     except ValueError as error:
+        lookup = error
+    readable = isinstance(lookup, dict) and all(
+        isinstance(entry, dict) for entry in lookup.values()
+    )
+    if not readable:
+        why = f"not valid JSON ({lookup})" if isinstance(lookup, ValueError) else (
+            "not a record of entries"
+        )
         raise CommandError(
-            f"{lookup_path.name} is not valid JSON ({error}). Restore it from git; "
-            "never delete it, or published terms would be signed again."
-        ) from None
+            f"{lookup_path.name} is {why}. Restore it from git; never delete it, or "
+            "published terms would be signed again."
+        )
+    return lookup
 
 
 def _introduced(network: str, scheme_iri: str) -> dict[str, set[str]]:
@@ -772,6 +836,8 @@ class Command(BaseCommand):
         only = None
         if options["only"]:
             only = {key.strip() for key in options["only"].split(",") if key.strip()}
+            if not only:  # an empty set would read as "everything" further on
+                raise CommandError("--only needs at least one question number.")
             try:
                 selected = with_ancestors(terms, only)
             except ValueError as error:
@@ -813,8 +879,8 @@ class Command(BaseCommand):
             raise CommandError(f"No signing key found in ~/.nanopub: {error}") from None
 
         lookup_path = question_iris.lookup_path(label, network)
-        # Sent to one registry, read back from another: the one that answered 201
-        # has stored it by definition.
+        # On live, sent to one registry and read back from another: the one that
+        # answered 201 has stored it by definition. The test network has one.
         server = readback = TEST_NANOPUB_REGISTRY_URL
         if network == "live":
             server, readback = NANOPUB_REGISTRY_URLS[0], NANOPUB_REGISTRY_URLS[1]
@@ -849,7 +915,7 @@ class Command(BaseCommand):
                     and all(t.key in before or t.key in new for t in terms)
                 )
                 if not (new or resend or index or replaced):
-                    self.stdout.write(f"Nothing to publish: {lookup_path.name} is done.")
+                    self.stdout.write(_nothing_to_do(before, terms, lookup_path.name))
                     return
                 if network == "live":
                     self.stdout.write(
@@ -863,11 +929,17 @@ class Command(BaseCommand):
         except ValueError as error:
             raise CommandError(str(error)) from None
         except requests.RequestException as error:
+            # What got its 201 before the stop is read back too.
+            recorded = json.loads(lookup_path.read_text()) if lookup_path.exists() else {}
+            missing = _not_served(readback, _delivered(before, recorded))
+            unserved = (
+                f"\nNot served by {readback} yet: {', '.join(missing)}" if missing else ""
+            )
             raise CommandError(
                 f"Stopped: {error}\nWhat was published is recorded in "
                 f"{lookup_path.name}. Run the same command again to continue. If the "
                 "registry keeps refusing the same nanopublication, read 'Question "
-                "identifiers' in CLAUDE.md before changing that file."
+                f"identifiers' in CLAUDE.md before changing that file.{unserved}"
             ) from None
         published = len([key for key in lookup if key != "index"])
         where = f"on the {network} network, recorded in {lookup_path.name}"
@@ -879,12 +951,7 @@ class Command(BaseCommand):
                 "The release (index) follows once all are."
             )
         self.stdout.write(self.style.SUCCESS(message))
-        delivered = [
-            entry["nanopub"]
-            for key, entry in lookup.items()
-            if key not in before or before[key].get("pending")
-        ]
-        if missing := _not_served(readback, delivered):
+        if missing := _not_served(readback, _delivered(before, lookup)):
             self.stdout.write(
                 self.style.WARNING(
                     f"Accepted, but {readback} does not serve these yet; check again "
