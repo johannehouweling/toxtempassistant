@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.68.1 (2026-12-19)
+
+### Bug Fixes
+
+- **questions**: Undo tonight's two releases in the app
+  ([`ff0713a`](https://github.com/johannehouweling/toxtempassistant/commit/ff0713a4af357774ce1ea24fb5c86cd0b425156e))
+
+
 ## v3.68.0 (2026-12-19)
 
 ### Bug Fixes
