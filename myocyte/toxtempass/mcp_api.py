@@ -47,13 +47,15 @@ def account(request: HttpRequest) -> HttpResponse:
         if action == "revoke":
             current.delete()
         elif action == "issue" and eligible(request.user):
+            duration = request.POST.get("hours", str(config._mcp_grant_hours))
+            if duration not in {str(hours) for hours in config._mcp_grant_choices}:
+                return JsonResponse({"error": "Invalid grant duration"}, status=400)
             grant = "tta_mcp_" + secrets.token_urlsafe(32)
             PersonalMcpGrant.objects.update_or_create(
                 user=request.user,
                 defaults={
                     "digest": hash_token(grant),
-                    "expires_at": timezone.now()
-                    + timedelta(hours=config._mcp_grant_hours),
+                    "expires_at": timezone.now() + timedelta(hours=int(duration)),
                     "allow_drafts": request.POST.get("scope") == "draft",
                 },
             )
@@ -65,6 +67,7 @@ def account(request: HttpRequest) -> HttpResponse:
         "allow_drafts": bool(active and active.allow_drafts),
         "expires_at": active.expires_at.isoformat() if active else None,
         "hours": config._mcp_grant_hours,
+        "choices": config._mcp_grant_choices,
         "eligible": eligible(request.user),
     }
     if grant:
@@ -108,6 +111,7 @@ def me(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
         {
             "id": grant.user_id,
             "drafts": grant.allow_drafts,
+            "expires_at": grant.expires_at.isoformat(),
             "workspaces": [
                 {"id": m.workspace_id, "name": m.workspace.name, "role": m.role}
                 for m in grant.user.workspace_memberships.select_related("workspace")

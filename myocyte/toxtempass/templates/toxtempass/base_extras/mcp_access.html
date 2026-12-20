@@ -26,11 +26,11 @@
           <p class="small fg-secondary mb-0" id="mcpDraftHelp">Only for assays you can edit. Accepted answers stay protected.</p>
         </div>
       </div>
-      <div class="d-flex gap-3 align-items-start mt-5">
-        <i class="bi bi-clock fg-secondary" aria-hidden="true"></i>
-        <div>Access lasts <strong id="mcpLifetime"></strong>. You can revoke it at any time.
+      <div class="mt-5">
+        <label class="fw-semibold mb-2" for="mcpLifetime">How long should access last?</label>
+        <select id="mcpLifetime" class="form-control" aria-describedby="mcpDurationHelp"></select>
+        <div id="mcpDurationHelp" class="small fg-secondary mt-2">Choose a shorter duration on a shared computer. You can revoke access at any time.</div>
           <div id="mcpReplace" class="small fg-warning mt-2" hidden>Replacing this grant disconnects clients using the previous one.</div>
-        </div>
       </div>
     </div>
     <div id="mcpIssued" hidden>
@@ -40,7 +40,7 @@
         <button type="button" id="mcpCopy" class="btn-solid theme-primary"><i class="bi bi-copy me-1" aria-hidden="true"></i>Copy</button>
       </div>
       <div id="mcpCopied" class="small mt-2" role="status"></div>
-      <p id="mcpCopyHelp" class="small fg-secondary mt-3 mb-0">Paste it into the desktop connection window or terminal, <strong>never in chat</strong>. You won’t see it again after closing this dialog.</p>
+      <p id="mcpCopyHelp" class="small fg-secondary mt-3 mb-0">Paste it into the local connection tab or terminal, <strong>never in chat</strong>. You won’t see it again after closing this dialog.</p>
     </div>
     <p id="mcpNotice" class="mt-3 mb-0" role="status"></p>
   </div>
@@ -73,10 +73,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (action) {
       options.method = 'POST';
       options.headers['X-CSRFToken'] = csrftoken;
-      options.body = new URLSearchParams({action, scope: el('AllowDrafts').checked ? 'draft' : 'read'});
+      options.body = new URLSearchParams({action, hours: el('Lifetime').value, scope: el('AllowDrafts').checked ? 'draft' : 'read'});
     }
     el('Error').hidden = true;
-    el('Issue').disabled = el('Revoke').disabled = el('AllowDrafts').disabled = true;
+    el('Lifetime').disabled = el('Issue').disabled = el('Revoke').disabled = el('AllowDrafts').disabled = true;
     try {
       const response = await fetch(dialog.dataset.url, options);
       if (!response.ok) throw new Error();
@@ -92,7 +92,11 @@ document.addEventListener('DOMContentLoaded', () => {
           dateStyle: 'medium', timeStyle: 'short'
         });
       }
-      el('Lifetime').textContent = `${data.hours} hours`;
+      el('Lifetime').replaceChildren(...data.choices.map(hours => {
+        const label = hours < 24 ? `${hours} hours` : hours === 24 ? '1 day' : `${hours / 24} days`;
+        return new Option(label, String(hours), false, hours === data.hours);
+      }));
+      el('Lifetime').disabled = false;
       el('Issue').textContent = data.active ? 'Replace grant' : 'Create grant';
       el('Options').hidden = el('Issue').hidden = !data.eligible || Boolean(data.grant);
       el('Issue').disabled = el('Revoke').disabled = el('AllowDrafts').disabled = false;

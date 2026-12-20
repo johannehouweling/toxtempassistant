@@ -130,6 +130,7 @@ paths:
                 properties:
                   id: {type: integer}
                   drafts: {type: boolean}
+                  expires_at: {type: string, format: date-time}
                   workspaces:
                     type: array
                     items:
@@ -383,7 +384,7 @@ components:
     personalMcp:
       type: http
       scheme: bearer
-      description: Personal desktop grant from /account/mcp/, valid for 12 hours unless replaced or revoked.
+      description: Personal desktop grant from /account/mcp/, valid for 12 hours by default and up to 31 days unless replaced or revoked.
     bearerAuth:
       type: http
       scheme: bearer

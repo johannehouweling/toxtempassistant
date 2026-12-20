@@ -56,6 +56,25 @@ def test_mcp_deep_link_and_twelve_hour_grant(client):
         assert client.get(BASE + "me/", **auth).status_code == 401
 
 
+def test_duration_options_and_limit_do_not_replace_a_valid_grant_on_error(client):
+    client.force_login(WorkspaceFactory().owner)
+    now = timezone.now()
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now):
+        issued = client.post(ACCOUNT, {"action": "issue", "hours": "744"}).json()
+    assert issued["expires_at"] == (now + timedelta(days=31)).isoformat()
+    for hours in ("0", "-1", "745", "744.5", "", "invalid"):
+        assert (
+            client.post(ACCOUNT, {"action": "issue", "hours": hours}).status_code == 400
+        )
+    auth = {"HTTP_AUTHORIZATION": "Bearer " + issued["grant"]}
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(days=30)):
+        assert (
+            client.get(BASE + "me/", **auth).json()["expires_at"] == issued["expires_at"]
+        )
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(days=31)):
+        assert client.get(BASE + "me/", **auth).status_code == 401
+
+
 def test_personal_checkout_and_revoke(client):
     workspace = WorkspaceFactory()
     user = workspace.owner

@@ -46,6 +46,7 @@ class Config:
 
     debug = settings.DEBUG
     _mcp_grant_hours = 12
+    _mcp_grant_choices = (12, 24, 72, 168, 336, 744)
     # degbug = settings.DEBUG
     ## IMPORTANT ALL PARAMETERS ARE DUMPED INTO THE METADATA OF THE USER EXPORT, UNLESS MARKED WITH _ or __ (underscore or double underscore) ##
 
