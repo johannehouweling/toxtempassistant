@@ -212,10 +212,15 @@ def test_online_authoring_requires_separate_grant_and_parent_change(client):
     assert create(**data, accepted=True).status_code == 400
     created = create(**data)
     assert created.status_code == 201
+    check(created, BASE + "isa/", "post")
+    check(client.get(BASE + "isa/", **auth), BASE + "isa/")
     assay = Assay.objects.get(pk=created.json()["id"])
     assert assay.created_by == user and assay.question_set == qs
     assert client.get(BASE + f"assays/{assay.pk}/", **auth).json()["can_draft"]
     tree = client.get(BASE + "isa/", **auth).json()
+    assert any(
+        row["id"] == assay.pk and row["study_id"] == study for row in tree["assays"]
+    )
     assert any(s["id"] == study and s["can_create"] for s in tree["studies"])
     assert create(**data).status_code == 409
     remove_perm("change_investigation", user, parent)

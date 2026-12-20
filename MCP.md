@@ -6,8 +6,8 @@ The assistant supplies inference. No MCP request starts a server model job.
 
 * One local folder per assay. Local mode needs no account and does not contact
   Django. Choose a local model and a host without cloud forwarding for privacy.
-* Connected mode explicitly checks out an existing assay. Only a human at the
-  terminal can send changes. Inspect the outgoing answer text: even without
+* Online creation and answer submission require researcher confirmation in the
+  desktop browser or the terminal. Inspect the outgoing answer text: even without
   quotations or files it may disclose confidential information. No automatic sync.
 * Normally the researcher reviews their own work. A collaborator with appropriate
   rights may review a shared assay. Review locally or in the web app. The preview

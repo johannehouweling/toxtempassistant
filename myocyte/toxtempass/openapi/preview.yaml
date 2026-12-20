@@ -130,6 +130,7 @@ paths:
                   investigations: {type: array, items: {type: object, required: [id, title, can_create]}}
                   studies: {type: array, items: {type: object, required: [id, title, investigation_id, can_create]}}
                   questionnaires: {type: array, items: {type: object, required: [id, title]}}
+                  assays: {type: array, items: {type: object, required: [id, title, study_id]}}
     post:
       summary: Create one record with a separate personal creation grant
       security: [{personalMcp: []}]

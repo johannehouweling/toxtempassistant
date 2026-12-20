@@ -396,6 +396,13 @@ def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
                     for s in studies.select_related("investigation")
                     if s.is_accessible_by(user)
                 ],
+                "assays": [
+                    {"id": a.pk, "title": a.title, "study_id": a.study_id}
+                    for a in Assay.objects.filter(
+                        study__in=studies, question_set__isnull=False
+                    ).select_related("study__investigation")
+                    if a.is_accessible_by(user)
+                ],
                 "questionnaires": [
                     {"id": q.pk, "title": q.display()} for q in questionnaires()
                 ],
