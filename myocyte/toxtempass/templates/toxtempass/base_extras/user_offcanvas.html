@@ -120,11 +120,6 @@
 
             {# Then what you can do, as buttons as wide as the tab. #}
             <div class="mt-5">
-                <div class="d-grid mb-3">
-                    <button type="button" class="btn-sm btn-outline theme-secondary js-open-dialog" data-bs-target="#mcpAccessDialog" aria-haspopup="dialog">
-                        <i class="bi bi-pc-display me-2" aria-hidden="true"></i>Local MCP access
-                    </button>
-                </div>
                 {% if not user.orcid_id %}
                 <div class="d-grid mb-3">
                     <a class="btn-sm btn-outline theme-secondary d-flex align-items-center justify-content-center" href="{% url 'orcid_login' %}">
@@ -133,6 +128,14 @@
                     </a>
                 </div>
                 {% endif %}
+                <div class="d-grid mb-3">
+                    <button type="button" class="btn-sm btn-outline theme-secondary js-open-dialog" data-bs-target="#mcpAccessDialog" aria-haspopup="dialog">
+                        <i class="bi bi-pc-display me-2" aria-hidden="true"></i>Local MCP access
+                        {% with expiry=user.mcp_access_expiry %}
+                        <span id="mcpAccessBadge" class="badge theme-danger ms-2" data-expires="{{ expiry }}"{% if not expiry %} hidden{% endif %}>Access granted</span>
+                        {% endwith %}
+                    </button>
+                </div>
 
                 <div class="d-grid mb-3">
                     <button class="btn-sm btn-outline theme-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#accountEmailChange" aria-expanded="false" aria-controls="accountEmailChange">Change email address</button>

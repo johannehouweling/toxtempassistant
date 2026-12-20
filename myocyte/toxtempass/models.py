@@ -216,6 +216,14 @@ class Person(AbstractUser):
         )
 
     @property
+    def mcp_access_expiry(self) -> str:
+        """Expose only the current grant's expiry to the account menu."""
+        expiry = PersonalMcpGrant.objects.filter(
+            user=self, expires_at__gt=timezone.now()
+        ).values_list("expires_at", flat=True).first()
+        return expiry.isoformat() if expiry else ""
+
+    @property
     def num_assays(self) -> int:
         """Return the number of assays owned by this user."""
         return sum(

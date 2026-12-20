@@ -262,3 +262,28 @@ def test_contract_required_for_reads_and_writes(client):
         "drafts": True,
         "create": False,
     }
+
+
+def test_mcp_badge_tracks_only_current_users_unexpired_grant(client):
+    user = WorkspaceFactory().owner
+    client.force_login(user)
+
+    def visible():
+        html = client.get(reverse("overview")).content.decode()
+        badge = html.split('id="mcpAccessBadge"', 1)[1].split("</span>", 1)[0]
+        assert "theme-danger" in badge and "Access granted" in badge
+        return "hidden" not in badge
+
+    assert not visible()
+    client.post(ACCOUNT, {"action": "issue"})
+    assert visible()
+    client.force_login(WorkspaceFactory().owner)
+    assert not visible()
+    client.force_login(user)
+    with patch(
+        "django.utils.timezone.now", return_value=timezone.now() + timedelta(hours=13)
+    ):
+        assert not visible()
+    assert visible()
+    client.post(ACCOUNT, {"action": "revoke"})
+    assert not visible()

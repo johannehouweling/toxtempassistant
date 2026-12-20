@@ -66,6 +66,32 @@ document.addEventListener('DOMContentLoaded', () => {
   const dialog = el('AccessDialog');
   const endpoint = new URL(dialog.dataset.url, location.origin);
   let generation = 0;
+  const badge = el('AccessBadge');
+  let expiryTimer;
+
+  function showGrant(expires) {
+    if (!badge) return;
+    clearTimeout(expiryTimer);
+    const remaining = Date.parse(expires) - Date.now();
+    badge.hidden = !(remaining > 0);
+    // A 31-day grant can exceed the browser's maximum timeout.
+    if (!badge.hidden) expiryTimer = setTimeout(() => showGrant(expires), Math.min(remaining, 2147483647));
+  }
+  showGrant(badge?.dataset.expires);
+
+  // The grant may have been issued or revoked in another browser tab.
+  async function refreshBadge() {
+    const current = generation;
+    try {
+      const response = await fetch(endpoint, {headers: {Accept: 'application/json'}, cache: 'no-store', redirect: 'error'});
+      if (!response.ok) return;
+      const data = await response.json();
+      if (generation === current) showGrant(data.active ? data.expires_at : null);
+    } catch {
+      // Keep the last confirmed status until expiry.
+    }
+  }
+  document.getElementById('userMenuAccountTab')?.addEventListener('shown.bs.tab', refreshBadge);
 
   function clear() {
     generation++;
@@ -93,6 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (generation !== request) return;
+      showGrant(data.active ? data.expires_at : null);
       clear();
       el('Loading').hidden = true;
       el('Active').hidden = el('Revoke').hidden = el('Replace').hidden = !data.active;
@@ -137,6 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
   dialog.addEventListener('hidden.bs.dialog', () => {
     clear();
     endpoint.searchParams.delete('storage');
+    refreshBadge();
   });
   window.addEventListener('pagehide', clear);
   window.addEventListener('pageshow', event => {

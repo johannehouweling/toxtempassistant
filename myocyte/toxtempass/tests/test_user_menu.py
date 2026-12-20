@@ -152,6 +152,7 @@ def test_account_tab_lists_who_you_are_then_buttons_without_headings(client):
         'class="js-profile"',
         "bi-envelope",
         "Link ORCID",
+        "Local MCP access",
         "Change email address",
         "Change password",
         "Delete account</button>",
