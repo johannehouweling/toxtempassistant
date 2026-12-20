@@ -2168,7 +2168,10 @@ class AssayListView(SingleTableView):
     def get_context_data(self, **kwargs) -> dict:
         """Inject context."""
         context = super().get_context_data(**kwargs)
-        context["show_tour"] = not user_has_seen_tour_page("overview", self.request.user)
+        context["open_mcp"] = self.request.GET.get("mcp") == "1"
+        context["show_tour"] = not context["open_mcp"] and not user_has_seen_tour_page(
+            "overview", self.request.user
+        )
         context["reload_busy_interval"] = config.reload_busy_interval_seconds
         context["reload_busy_max_retries"] = config.reload_busy_max_retries
         context["LLMStatus"] = LLMStatus

@@ -1,0 +1,144 @@
+<dialog class="dialog dialog-scrollable" id="mcpAccessDialog" aria-labelledby="mcpAccessTitle" data-url="{% url 'mcp_account' %}">
+  <div class="dialog-header">
+    <h2 class="dialog-title fs-xl" id="mcpAccessTitle">
+      <i class="bi bi-pc-display fg-primary me-2" aria-hidden="true"></i>Local MCP access
+    </h2>
+    <button type="button" class="btn-close" data-bs-dismiss="dialog" aria-label="Close"></button>
+  </div>
+  <div class="dialog-body">
+    <p>Connect your desktop AI assistant to your ToxTempAssistant account.</p>
+    <p id="mcpLoading" class="fg-secondary" role="status">Checking access…</p>
+    <div id="mcpError" class="alert theme-danger" role="alert" hidden></div>
+    <div id="mcpActive" class="border rounded-3 p-4 mb-4" hidden>
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        <span class="badge-subtle theme-success"><i class="bi bi-check-circle me-1" aria-hidden="true"></i>Active grant</span>
+        <strong id="mcpScope"></strong>
+      </div>
+      <div class="small fg-secondary mt-2">Expires <time id="mcpExpiration"></time></div>
+    </div>
+    <div id="mcpOptions" hidden>
+      <p class="mb-2"><strong>What can the assistant do?</strong></p>
+      <p class="small fg-secondary">Read your workspace names and all assays you can access, including shared answers. Source files are not included.</p>
+      <div class="d-flex align-items-start gap-3">
+        <div class="switch"><input type="checkbox" role="switch" switch id="mcpAllowDrafts" aria-describedby="mcpDraftHelp"></div>
+        <div>
+          <label class="fw-semibold" for="mcpAllowDrafts">Also allow saving draft answers</label>
+          <p class="small fg-secondary mb-0" id="mcpDraftHelp">Only for assays you can edit. Accepted answers stay protected.</p>
+        </div>
+      </div>
+      <div class="d-flex gap-3 align-items-start mt-5">
+        <i class="bi bi-clock fg-secondary" aria-hidden="true"></i>
+        <div>Access lasts <strong id="mcpLifetime"></strong>. You can revoke it at any time.
+          <div id="mcpReplace" class="small fg-warning mt-2" hidden>Replacing this grant disconnects clients using the previous one.</div>
+        </div>
+      </div>
+    </div>
+    <div id="mcpIssued" hidden>
+      <label for="mcpGrant" class="fw-semibold mb-2">Copy your personal grant now</label>
+      <div class="d-flex gap-2">
+        <input id="mcpGrant" class="form-control font-monospace" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="mcpCopyHelp">
+        <button type="button" id="mcpCopy" class="btn-solid theme-primary"><i class="bi bi-copy me-1" aria-hidden="true"></i>Copy</button>
+      </div>
+      <div id="mcpCopied" class="small mt-2" role="status"></div>
+      <p id="mcpCopyHelp" class="small fg-secondary mt-3 mb-0">Paste it into the desktop connection window or terminal, <strong>never in chat</strong>. You won’t see it again after closing this dialog.</p>
+    </div>
+    <p id="mcpNotice" class="mt-3 mb-0" role="status"></p>
+  </div>
+  <div class="dialog-footer d-flex flex-wrap gap-3">
+    <button type="button" class="btn-outline theme-danger me-auto" id="mcpRevoke" hidden>Revoke</button>
+    <button type="button" class="btn-outline theme-secondary" data-bs-dismiss="dialog" id="mcpClose">Close</button>
+    <button type="button" class="btn-solid theme-primary" id="mcpIssue" hidden>Create grant</button>
+  </div>
+</dialog>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const el = name => document.getElementById('mcp' + name);
+  const dialog = el('AccessDialog');
+  let generation = 0;
+
+  function clear() {
+    generation++;
+    el('Grant').value = '';
+    el('Copied').textContent = '';
+    el('Notice').textContent = '';
+    el('AllowDrafts').checked = false;
+    for (const name of ['Error', 'Active', 'Options', 'Issued', 'Issue', 'Revoke']) el(name).hidden = true;
+    el('Loading').hidden = false;
+    el('Close').textContent = 'Close';
+  }
+
+  async function update(action) {
+    const request = ++generation;
+    const options = {headers: {Accept: 'application/json'}, cache: 'no-store', redirect: 'error'};
+    if (action) {
+      options.method = 'POST';
+      options.headers['X-CSRFToken'] = csrftoken;
+      options.body = new URLSearchParams({action, scope: el('AllowDrafts').checked ? 'draft' : 'read'});
+    }
+    el('Error').hidden = true;
+    el('Issue').disabled = el('Revoke').disabled = el('AllowDrafts').disabled = true;
+    try {
+      const response = await fetch(dialog.dataset.url, options);
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (generation !== request) return;
+      clear();
+      el('Loading').hidden = true;
+      el('Active').hidden = el('Revoke').hidden = el('Replace').hidden = !data.active;
+      if (data.active) {
+        el('Scope').textContent = data.allow_drafts ? 'Read and save drafts' : 'Read only';
+        el('Expiration').dateTime = data.expires_at;
+        el('Expiration').textContent = new Date(data.expires_at).toLocaleString(undefined, {
+          dateStyle: 'medium', timeStyle: 'short'
+        });
+      }
+      el('Lifetime').textContent = `${data.hours} hours`;
+      el('Issue').textContent = data.active ? 'Replace grant' : 'Create grant';
+      el('Options').hidden = el('Issue').hidden = !data.eligible || Boolean(data.grant);
+      el('Issue').disabled = el('Revoke').disabled = el('AllowDrafts').disabled = false;
+      if (data.grant) {
+        el('Grant').value = data.grant;
+        el('Issued').hidden = false;
+        el('Close').textContent = 'Done';
+        el('Copy').focus();
+      } else if (!data.eligible) {
+        el('Notice').textContent = 'A confirmed email and an active account are required to create a grant.';
+      } else if (action === 'revoke') {
+        el('Notice').textContent = 'Access revoked.';
+      }
+    } catch {
+      if (generation !== request) return;
+      clear();
+      el('Error').hidden = false;
+      el('Loading').hidden = true;
+      el('Error').textContent = 'Could not confirm the current access status. Check your connection and sign-in, then reopen this dialog.';
+    }
+  }
+
+  dialog.addEventListener('show.bs.dialog', () => { clear(); update(); });
+  dialog.addEventListener('hidden.bs.dialog', clear);
+  window.addEventListener('pagehide', clear);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && dialog.open) update();
+  });
+  el('Issue').addEventListener('click', () => update('issue'));
+  el('Revoke').addEventListener('click', () => update('revoke'));
+  el('Copy').addEventListener('click', async () => {
+    const request = generation;
+    try {
+      await navigator.clipboard.writeText(el('Grant').value);
+      if (request === generation) el('Copied').textContent = 'Copied to clipboard.';
+    } catch {
+      if (request !== generation) return;
+      el('Grant').select();
+      el('Copied').textContent = 'Press Ctrl+C or ⌘C to copy the selected grant.';
+    }
+  });
+  {% if open_mcp %}
+  const url = new URL(location.href);
+  url.searchParams.delete('mcp');
+  history.replaceState(history.state, '', url);
+  bootstrap.Dialog.getOrCreateInstance(dialog).show();
+  {% endif %}
+});
+</script>

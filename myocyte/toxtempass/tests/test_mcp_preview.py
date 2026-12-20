@@ -1,6 +1,11 @@
 """Personal access and draft lifecycle through the preview HTTP boundary."""
 
+from datetime import timedelta
+from unittest.mock import patch
+
 import pytest
+from django.urls import reverse
+from django.utils import timezone
 
 from toxtempass.tests.fixtures.factories import (
     AnswerFactory,
@@ -22,9 +27,33 @@ def grant(client, person, write=False):
     response = client.post(
         ACCOUNT, {"action": "issue", "scope": "draft" if write else "read"}
     )
-    token = response.context["grant"]
+    token = response.json()["grant"]
     client.logout()
     return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+
+
+def test_mcp_deep_link_and_twelve_hour_grant(client):
+    user = WorkspaceFactory().owner
+    client.force_login(user)
+    page = client.get(ACCOUNT, follow=True)
+    assert page.redirect_chain == [(reverse("overview") + "?mcp=1", 302)]
+    assert b'id="mcpAccessDialog"' in page.content
+    assert b'data-bs-target="#mcpAccessDialog"' in page.content
+    assert b"bootstrap.min.css" in page.content
+    now = timezone.now()
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now):
+        issued = client.post(ACCOUNT, {"action": "issue"})
+    assert "no-store" in issued["Cache-Control"]
+    assert issued.json()["expires_at"] == (now + timedelta(hours=12)).isoformat()
+    assert not issued.json()["allow_drafts"]
+    state = client.get(ACCOUNT, HTTP_ACCEPT="application/json")
+    assert "grant" not in state.json() and state.json()["active"]
+    assert "no-store" in state["Cache-Control"]
+    auth = {"HTTP_AUTHORIZATION": "Bearer " + issued.json()["grant"]}
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(hours=11)):
+        assert client.get(BASE + "me/", **auth).status_code == 200
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(hours=12)):
+        assert client.get(BASE + "me/", **auth).status_code == 401
 
 
 def test_personal_checkout_and_revoke(client):

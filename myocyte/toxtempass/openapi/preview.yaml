@@ -383,7 +383,7 @@ components:
     personalMcp:
       type: http
       scheme: bearer
-      description: One-hour personal desktop grant from /account/mcp/.
+      description: Personal desktop grant from /account/mcp/, valid for 12 hours unless replaced or revoked.
     bearerAuth:
       type: http
       scheme: bearer

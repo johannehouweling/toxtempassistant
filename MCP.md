@@ -32,8 +32,8 @@ checkout or MCP SDK is needed to build or test this Django service.
 Apply migration `0053_personal_mcp_grant` before using the preview. Sign in with
 ORCID or password, confirm your email and open Account → Local MCP access
 (`/account/mcp/`). The default grant is read-only. Each new one replaces the
-previous grant and expires in one hour. Revoke it on the same page. Only enter
-the grant in the desktop terminal prompt, never in a chat or configuration file.
+previous grant and expires after 12 hours. Revoke it in the same dialog. Only enter
+the grant in the desktop connection window or terminal, never in chat or config.
 
 ## Server contract
 

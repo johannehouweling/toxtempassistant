@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.http import HttpRequest, HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -18,6 +18,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from guardian.shortcuts import get_objects_for_user
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from . import config
 from .api import hash_token
 from .models import Answer, Assay, LLMStatus, Person, PersonalMcpGrant, Question
 
@@ -37,6 +38,8 @@ def eligible(user: Person) -> bool:
 @require_http_methods(["GET", "POST"])
 def account(request: HttpRequest) -> HttpResponse:
     """Use the normal browser login and CSRF protection to manage one grant."""
+    if request.method == "GET" and request.headers.get("Accept") != "application/json":
+        return redirect(reverse("overview") + "?mcp=1")
     current = PersonalMcpGrant.objects.filter(user=request.user)
     grant = None
     if request.method == "POST":
@@ -49,20 +52,24 @@ def account(request: HttpRequest) -> HttpResponse:
                 user=request.user,
                 defaults={
                     "digest": hash_token(grant),
-                    "expires_at": timezone.now() + timedelta(hours=1),
+                    "expires_at": timezone.now()
+                    + timedelta(hours=config._mcp_grant_hours),
                     "allow_drafts": request.POST.get("scope") == "draft",
                 },
             )
         else:
             return HttpResponse(status=403)
-    return render(
-        request,
-        "mcp_access.html",
-        {
-            "grant": grant,
-            "current": current.filter(expires_at__gt=timezone.now()).first(),
-        },
-    )
+    active = current.filter(expires_at__gt=timezone.now()).first()
+    data = {
+        "active": active is not None,
+        "allow_drafts": bool(active and active.allow_drafts),
+        "expires_at": active.expires_at.isoformat() if active else None,
+        "hours": config._mcp_grant_hours,
+        "eligible": eligible(request.user),
+    }
+    if grant:
+        data["grant"] = grant
+    return JsonResponse(data)
 
 
 def personal(view):  # noqa: ANN001, ANN201

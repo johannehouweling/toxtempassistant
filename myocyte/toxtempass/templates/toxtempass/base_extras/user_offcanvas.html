@@ -121,7 +121,9 @@
             {# Then what you can do, as buttons as wide as the tab. #}
             <div class="mt-5">
                 <div class="d-grid mb-3">
-                    <a class="btn-sm btn-outline theme-secondary" href="{% url 'mcp_account' %}">Local MCP access (preview)</a>
+                    <button type="button" class="btn-sm btn-outline theme-secondary js-open-dialog" data-bs-target="#mcpAccessDialog" aria-haspopup="dialog">
+                        <i class="bi bi-pc-display me-2" aria-hidden="true"></i>Local MCP access
+                    </button>
                 </div>
                 {% if not user.orcid_id %}
                 <div class="d-grid mb-3">
@@ -473,6 +475,7 @@
     </div>
 </dialog>
 
+{% include "base_extras/mcp_access.html" %}
 {# The workspace dialogs sit outside the menu: a closed Bootstrap 6 dialog keeps #}
 {# its place in the layout (it is only made invisible), so inside the menu's     #}
 {# scrolling body they would give it a scrollbar with nothing to scroll to.      #}
@@ -861,7 +864,7 @@
                     });
             });
 
-            // Legal and License open on top of the user menu, which stays open
+            // Account dialogs open on top of the user menu, which stays open
             // underneath (both are <dialog>s in the browser's top layer). Not
             // data-bs-toggle="dialog": from inside an open drawer Bootstrap would
             // swap the menu out instead.
