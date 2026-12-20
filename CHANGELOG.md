@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.69.1 (2026-12-20)
+
+### Bug Fixes
+
+- **questions**: A ToxTemp keeps its question set when drafted again
+  ([`4fcd977`](https://github.com/johannehouweling/toxtempassistant/commit/4fcd9771ee0e8e4737b02973e8f92b3d37bf627d))
+
+
 ## v3.69.0 (2026-12-20)
 
 ### Features
