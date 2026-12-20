@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v3.71.0 (2026-12-20)
+
+### Features
+
+- **account**: Let researchers choose MCP access from 12 hours to 31 days
+  ([`97c8aae`](https://github.com/johannehouweling/toxtempassistant/commit/97c8aae633ad06394902e933749e34e4989c01cd))
+
+- **account**: Manage 12-hour MCP grants in a Bootstrap 6 dialog
+  ([`092de8a`](https://github.com/johannehouweling/toxtempassistant/commit/092de8a333fd3682c13d778c0ca50f5d23c5919f))
+
+
 ## v3.70.1 (2026-12-20)
 
 ### Bug Fixes
