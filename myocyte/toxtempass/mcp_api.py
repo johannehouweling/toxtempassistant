@@ -365,6 +365,8 @@ class Creation(BaseModel):
     level: Literal["investigation", "study", "assay"]
     title: str = Field(min_length=1, max_length=255)
     description: str = Field(default="", max_length=10000)
+    new_investigation: str | None = Field(default=None, min_length=1, max_length=255)
+    new_study: str | None = Field(default=None, min_length=1, max_length=255)
     parent_id: int | None = Field(default=None, gt=0)
     question_set_id: int | None = Field(default=None, gt=0)
 
@@ -382,11 +384,11 @@ def questionnaires() -> QuerySet[QuestionSet]:
 @personal
 @transaction.atomic
 def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
-    """List eligible parents or create one record under a freshly checked parent."""
+    """List eligible parents or create a single ISA path atomically."""
     user = grant.user
-    investigations = StudyForm(user=user).fields["investigation"].queryset
-    studies = AssayForm(user=user).fields["study"].queryset
     if request.method == "GET":
+        investigations = StudyForm(user=user).fields["investigation"].queryset
+        studies = AssayForm(user=user).fields["study"].queryset
         return JsonResponse(
             {
                 "investigations": [
@@ -428,6 +430,40 @@ def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
         data = Creation.model_validate_json(request.body)
     except ValidationError:
         return JsonResponse({"error": "Invalid creation request"}, status=400)
+    plan = []
+    if data.new_investigation is not None:
+        if (
+            data.parent_id is not None
+            or data.level == "investigation"
+            or (data.level == "assay" and data.new_study is None)
+        ):
+            return JsonResponse({"error": "Invalid investigation parent"}, status=400)
+        plan.append(Creation(level="investigation", title=data.new_investigation))
+    if data.new_study is not None:
+        if data.level != "assay":
+            return JsonResponse({"error": "Invalid study parent"}, status=400)
+        plan.append(Creation(level="study", title=data.new_study))
+    plan.append(data)
+    created: dict[str, int] = {}
+    parent_id = data.parent_id
+    for record in plan:
+        record.parent_id = parent_id
+        obj = _create_record(user, record)
+        if isinstance(obj, JsonResponse):
+            # Returning a 4xx alone does not roll back earlier inserts.
+            transaction.set_rollback(True)
+            return obj
+        parent_id = obj.pk
+        created[record.level] = obj.pk
+    return JsonResponse(
+        {"level": data.level, "id": obj.pk, "title": obj.title, "created_ids": created},
+        status=201,
+    )
+
+
+def _create_record(
+    user: Person, data: Creation
+) -> Investigation | Study | Assay | JsonResponse:
     if (data.level == "investigation") != (data.parent_id is None) or (
         data.level == "assay"
     ) != (data.question_set_id is not None):
@@ -440,7 +476,12 @@ def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
         siblings = Investigation.objects.filter(owner=user)
     else:
         assay = data.level == "assay"
-        allowed = studies if assay else investigations
+        # Rebuild choices after each insert so newly created parents are eligible.
+        allowed = (
+            AssayForm(user=user).fields["study"].queryset
+            if assay
+            else StudyForm(user=user).fields["investigation"].queryset
+        )
         model = Study if assay else Investigation
         parent = (
             model.objects.select_for_update()
@@ -468,7 +509,4 @@ def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
         return JsonResponse({"error": "Check title, parent and description"}, status=400)
     if siblings.filter(title__iexact=form.cleaned_data["title"]).exists():
         return JsonResponse({"error": "Title already used under this parent"}, status=409)
-    obj = form.save()
-    return JsonResponse(
-        {"level": data.level, "id": obj.pk, "title": obj.title}, status=201
-    )
+    return form.save()

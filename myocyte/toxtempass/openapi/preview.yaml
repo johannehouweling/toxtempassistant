@@ -137,7 +137,7 @@ paths:
                   questionnaires: {type: array, items: {type: object, required: [id, title]}}
                   assays: {type: array, items: {type: object, required: [id, title, study_id]}}
     post:
-      summary: Create one record with a separate personal creation grant
+      summary: Create one ISA path atomically with a personal creation grant
       security: [{personalMcp: []}]
       parameters:
         - {$ref: '#/components/parameters/McpVersion'}
@@ -152,16 +152,18 @@ paths:
               properties:
                 level: {type: string, enum: [investigation, study, assay]}
                 title: {type: string, minLength: 1, maxLength: 255}
-                parent_id: {type: integer, minimum: 1, description: Required for study and assay}
+                parent_id: {type: integer, minimum: 1, description: Existing parent of the first new record. Omit for a new investigation.}
+                new_investigation: {type: string, minLength: 1, maxLength: 255, description: Create an investigation before the study.}
+                new_study: {type: string, minLength: 1, maxLength: 255, description: Create a study before the assay.}
                 question_set_id: {type: integer, minimum: 1, description: Required for assay only}
                 description: {type: string, maxLength: 10000, description: Required for assay}
       responses:
         '412': {$ref: '#/components/responses/McpMismatch'}
         '201':
-          description: Created record
+          description: Created record and IDs for each new level
           content:
             application/json:
-              schema: {type: object, required: [level, id, title]}
+              schema: {type: object, required: [level, id, title], properties: {created_ids: {type: object, additionalProperties: {type: integer}}}}
         '400': {$ref: '#/components/responses/McpError'}
         '401': {$ref: '#/components/responses/McpError'}
         '403': {$ref: '#/components/responses/McpError'}

@@ -293,3 +293,51 @@ def test_mcp_badge_tracks_only_current_users_unexpired_grant(client):
     assert visible()
     client.post(ACCOUNT, {"action": "revoke"})
     assert not visible()
+
+
+def test_isa_batch_is_atomic_and_rechecks_parent(client):
+    from guardian.shortcuts import remove_perm
+
+    from toxtempass.models import Assay, Investigation, Study
+
+    user = WorkspaceFactory().owner
+    qs = QuestionFactory(
+        subsection__section__question_set__label="batch"
+    ).subsection.section.question_set
+    client.force_login(user)
+    issued = client.post(ACCOUNT, {"action": "issue", "create": "yes"}).json()
+    client.logout()
+    body = {
+        "level": "assay",
+        "title": "Example",
+        "question_set_id": qs.pk,
+        "description": "Example assay",
+        "new_investigation": "Project",
+        "new_study": "Pilot",
+    }
+
+    def create(**changes):
+        return client.post(
+            BASE + "isa/",
+            {**body, **changes},
+            content_type="application/json",
+            HTTP_X_TTA_MCP_VERSION="1",
+            HTTP_AUTHORIZATION="Bearer " + issued["grant"],
+        )
+
+    assert create(description=" ").status_code == 400
+    assert not Investigation.objects.filter(owner=user, title="Project").exists()
+    result = create()
+    assert result.status_code == 201
+    check(result, BASE + "isa/", "post")
+    assay = Assay.objects.get(pk=result.json()["id"])
+    assert assay.study.title == "Pilot" and assay.study.investigation.owner == user
+    assert assay.study.created_by == user and assay.created_by == user
+    assert create().status_code == 409
+    inv = assay.study.investigation
+    assert create(parent_id=inv.pk).status_code == 400
+    del body["new_investigation"]
+    assert create(parent_id=inv.pk, new_study="Follow-up").status_code == 201
+    remove_perm("change_investigation", user, inv)
+    assert create(parent_id=inv.pk, new_study="Denied").status_code == 403
+    assert not Study.objects.filter(investigation=inv, title="Denied").exists()
