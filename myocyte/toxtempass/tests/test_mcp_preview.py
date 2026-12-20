@@ -338,6 +338,87 @@ def test_isa_batch_is_atomic_and_rechecks_parent(client):
     assert create(parent_id=inv.pk).status_code == 400
     del body["new_investigation"]
     assert create(parent_id=inv.pk, new_study="Follow-up").status_code == 201
+    user.mcp_study_limit = user.mcp_assay_limit = 3
+    user.save(update_fields=["mcp_study_limit", "mcp_assay_limit"])
     remove_perm("change_investigation", user, inv)
     assert create(parent_id=inv.pk, new_study="Denied").status_code == 403
     assert not Study.objects.filter(investigation=inv, title="Denied").exists()
+
+
+def test_mcp_hourly_creation_limits(client):
+    from toxtempass.models import Investigation, Study
+
+    user = WorkspaceFactory().owner
+    qs = QuestionFactory(
+        subsection__section__question_set__label="hourly"
+    ).subsection.section.question_set
+
+    def authorize(person):
+        client.force_login(person)
+        token = client.post(ACCOUNT, {"action": "issue", "create": "yes"}).json()["grant"]
+        client.logout()
+        return {"HTTP_X_TTA_MCP_VERSION": "1", "HTTP_AUTHORIZATION": "Bearer " + token}
+
+    auth = authorize(user)
+
+    def create(level, title, **fields):
+        return client.post(
+            BASE + "isa/",
+            {"level": level, "title": title, **fields},
+            content_type="application/json",
+            **auth,
+        )
+
+    now = timezone.now()
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now):
+        inv = create("investigation", "One").json()["id"]
+        assert create("investigation", "Two").status_code == 201
+        auth = authorize(user)
+        denied = create("investigation", "Three")
+        assert denied.status_code == 429 and denied["Retry-After"] == "3600"
+        check(denied, BASE + "isa/", "post")
+        assert (
+            denied.json()["level"] == "investigation"
+            and "maintainer" in denied.json()["error"]
+        )
+        study = create("study", "One", parent_id=inv).json()["id"]
+        assert create("study", "Two", parent_id=inv).status_code == 201
+        assert create("study", "Three", parent_id=inv).status_code == 429
+        args = {"description": "Example", "question_set_id": qs.pk}
+        for title in ("One", "Two"):
+            assert create("assay", title, parent_id=study, **args).status_code == 201
+        assert create("assay", "Three", parent_id=study, **args).status_code == 429
+        user.mcp_investigation_limit = 3
+        user.mcp_study_limit = 3
+        user.save(update_fields=["mcp_investigation_limit", "mcp_study_limit"])
+        batch = {**args, "new_investigation": "Batch", "new_study": "Batch"}
+        assert create("assay", "Test", **batch).json()["level"] == "assay"
+        assert not Investigation.objects.filter(owner=user, title="Batch").exists()
+        assert not Study.objects.filter(investigation__owner=user, title="Batch").exists()
+        user.mcp_assay_limit = 3
+        user.save(update_fields=["mcp_assay_limit"])
+        assert create("assay", "Test", **batch).status_code == 201
+    with patch(
+        "toxtempass.mcp_api.timezone.now", return_value=now + timedelta(minutes=59)
+    ):
+        assert create("investigation", "Three")["Retry-After"] == "60"
+    with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(hours=1)):
+        assert create("investigation", "Three").status_code == 201
+    other = WorkspaceFactory().owner
+    auth = authorize(other)
+    assert create("investigation", "One").status_code == 201
+    other.mcp_investigation_limit = 0
+    other.save(update_fields=["mcp_investigation_limit"])
+    disabled = create("investigation", "Disabled")
+    assert disabled.status_code == 429 and "Retry-After" not in disabled
+    assert disabled.json()["limit"] == 0
+
+
+def test_person_admin_has_mcp_limits(client):
+    from toxtempass.tests.fixtures.factories import PersonFactory
+
+    client.force_login(PersonFactory(is_staff=True, is_superuser=True))
+    user = PersonFactory()
+    page = client.get(reverse("admin:toxtempass_person_change", args=[user.pk]))
+    for level in ("investigation", "study", "assay"):
+        assert f'name="mcp_{level}_limit"' in page.content.decode()

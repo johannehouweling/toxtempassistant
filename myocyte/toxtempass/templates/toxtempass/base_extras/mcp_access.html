@@ -30,7 +30,10 @@
       </div>
       <div class="d-flex align-items-start gap-3 mt-3">
         <div class="switch"><input type="checkbox" role="switch" switch id="mcpAllowCreation"></div>
-        <label for="mcpAllowCreation">Also allow creating investigations, studies and assays where permitted</label>
+        <div>
+          <label class="fw-semibold" for="mcpAllowCreation">Also allow creating investigations, studies and assays where permitted</label>
+          <p class="small fg-secondary mb-0">New records can be created without another prompt. Your MCP limits per rolling hour: {{ user.mcp_investigation_limit }} investigations, {{ user.mcp_study_limit }} studies, {{ user.mcp_assay_limit }} assays. Contact the ToxTempAssistant maintainer if you need a higher limit.</p>
+        </div>
       </div>
       <div class="mt-5">
         <div id="mcpDuration">

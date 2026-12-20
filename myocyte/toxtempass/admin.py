@@ -55,6 +55,25 @@ logger = logging.getLogger(__name__)
 
 @admin.register(Person)
 class PersonAdmin(admin.ModelAdmin):
+    def get_fieldsets(self, request, obj=None):
+        """Group per-user MCP limits without hiding the standard user fields."""
+        limits = ("mcp_investigation_limit", "mcp_study_limit", "mcp_assay_limit")
+        fields = [name for name in self.get_fields(request, obj) if name not in limits]
+        return [
+            (None, {"fields": fields}),
+            (
+                "MCP creation limits",
+                {
+                    "fields": limits,
+                    "description": (
+                        "Successful MCP creations in the previous 60 minutes. "
+                        "Default: 2 of each. Set 0 to disable creation for that type. "
+                        "Website forms are unaffected."
+                    ),
+                },
+            ),
+        ]
+
     list_display = (
         "first_name",
         "last_name",

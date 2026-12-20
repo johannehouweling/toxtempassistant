@@ -1,6 +1,7 @@
 """Personal desktop integration. Never accept workspace tokens or session auth here."""
 
 import json
+import math
 import secrets
 from datetime import timedelta
 from functools import wraps
@@ -27,6 +28,7 @@ from .models import (
     Assay,
     Investigation,
     LLMStatus,
+    McpCreationUsage,
     Person,
     PersonalMcpGrant,
     Question,
@@ -444,6 +446,11 @@ def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
             return JsonResponse({"error": "Invalid study parent"}, status=400)
         plan.append(Creation(level="study", title=data.new_study))
     plan.append(data)
+    # Serialize all of this person's MCP writers, even across different parents.
+    user = Person.objects.select_for_update().get(pk=user.pk)
+    limited = _creation_limit(user, plan)
+    if limited is not None:
+        return limited
     created: dict[str, int] = {}
     parent_id = data.parent_id
     for record in plan:
@@ -455,9 +462,61 @@ def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
             return obj
         parent_id = obj.pk
         created[record.level] = obj.pk
+    now = timezone.now()
+    McpCreationUsage.objects.bulk_create(
+        [McpCreationUsage(user=user, level=level, created_at=now) for level in created]
+    )
     return JsonResponse(
         {"level": data.level, "id": obj.pk, "title": obj.title, "created_ids": created},
         status=201,
+    )
+
+
+def _creation_limit(user: Person, plan: list[Creation]) -> JsonResponse | None:
+    """Check one slot per new level while holding the user row lock."""
+    now = timezone.now()
+    window = timedelta(hours=1)
+    usage = McpCreationUsage.objects.filter(user=user)
+    usage.filter(created_at__lte=now - window).delete()
+    blocked = []
+    for record in plan:
+        level = record.level
+        limit = getattr(user, f"mcp_{level}_limit")
+        # The Nth newest event must expire, even after an administrator lowers N.
+        timestamp = None
+        if limit:
+            timestamp = (
+                usage.filter(level=level)
+                .order_by("-created_at")
+                .values_list("created_at", flat=True)[limit - 1 : limit]
+                .first()
+            )
+            if timestamp is None:
+                continue
+        wait = (
+            max(1, math.ceil((timestamp + window - now).total_seconds()))
+            if timestamp
+            else 0
+        )
+        blocked.append((not limit, wait, level, limit))
+    if not blocked:
+        return None
+    disabled, wait, level, limit = max(blocked)
+    message = (
+        f"MCP {level} creation is disabled."
+        if disabled
+        else f"MCP {level} limit reached ({limit} per rolling hour)."
+    )
+    return JsonResponse(
+        {
+            "error": message
+            + " No records created. Contact the ToxTempAssistant maintainer"
+            " if you need a higher limit.",
+            "level": level,
+            "limit": limit,
+        },
+        status=429,
+        headers={"Retry-After": str(wait)} if wait else {},
     )
 
 
@@ -470,7 +529,6 @@ def _create_record(
         return JsonResponse({"error": "Invalid ISA fields"}, status=400)
     fields = {"title": data.title, "description": data.description}
     if data.level == "investigation":
-        Person.objects.select_for_update().get(pk=user.pk)
         form = InvestigationForm(fields, user=user)
         form.instance.owner = user
         siblings = Investigation.objects.filter(owner=user)

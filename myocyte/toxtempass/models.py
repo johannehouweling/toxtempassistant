@@ -118,6 +118,11 @@ class PersonManager(BaseUserManager):
 
 class Person(AbstractUser):
     objects = PersonManager()
+    mcp_investigation_limit = models.PositiveSmallIntegerField(
+        "Investigations per hour", default=2
+    )
+    mcp_study_limit = models.PositiveSmallIntegerField("Studies per hour", default=2)
+    mcp_assay_limit = models.PositiveSmallIntegerField("Assays per hour", default=2)
 
     # Remove the username field by setting it to None.
     username = None
@@ -1193,6 +1198,17 @@ class WorkspaceInvestigation(models.Model):
 
     class Meta:
         unique_together = ("workspace", "investigation")
+
+
+class McpCreationUsage(models.Model):
+    """Successful MCP creations, independent of grant replacement and record deletion."""
+
+    user = models.ForeignKey(Person, on_delete=models.CASCADE)
+    level = models.CharField(max_length=16)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "created_at"], name="mcp_user_creation_time")]
 
 
 class PersonalMcpGrant(models.Model):

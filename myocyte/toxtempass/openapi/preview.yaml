@@ -168,6 +168,15 @@ paths:
         '401': {$ref: '#/components/responses/McpError'}
         '403': {$ref: '#/components/responses/McpError'}
         '409': {$ref: '#/components/responses/McpError'}
+        '429':
+          description: User's rolling hourly MCP creation limit reached. No records created. Contact the ToxTempAssistant maintainer if a higher limit is needed.
+          headers:
+            Retry-After:
+              description: Seconds until the entire batch fits. Absent if creation is disabled.
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema: {type: object, required: [error, level, limit], properties: {error: {type: string}, level: {type: string, enum: [investigation, study, assay]}, limit: {type: integer, minimum: 0}}}
   /api/preview/mcp/me/:
     get:
       summary: Personal account and workspace memberships
