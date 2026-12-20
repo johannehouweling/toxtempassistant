@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.72.0 (2026-12-20)
+
+### Features
+
+- **account**: Make all-device MCP revocation explicit and limit session-only grants
+  ([`414a7f6`](https://github.com/johannehouweling/toxtempassistant/commit/414a7f672098c30d6131f6757d6ce54317364022))
+
+
 ## v3.71.0 (2026-12-20)
 
 ### Features
