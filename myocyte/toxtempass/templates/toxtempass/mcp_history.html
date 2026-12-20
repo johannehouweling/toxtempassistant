@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>My MCP sessions</h1>
+<p>Restore one draft at a time. Later edits, accepted answers and linked documents are protected. Restoration creates a new revision.</p>
+{% for group in groups %}
+  {% if group %}
+  <h2>{{ group.0.0.assay.title }}</h2>
+  <p class="fg-secondary">Session {{ group.0.0.session_uuid }}</p>
+  {% for batch, key, current, old in group %}
+    <details class="border rounded-3 p-3 mb-3">
+      <summary>{{ batch.created_at }} · {{ current.question.question_text }}</summary>
+      <p>Submitted: {{ current.answer_text|default:"No answer in sources"|linebreaksbr }}</p>
+      <p>Before: {{ old.answer_text|default:"Empty"|linebreaksbr }}{% if old.llm_abstained %} (abstained){% endif %}</p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="batch" value="{{ batch.sync_uuid }}">
+        <input type="hidden" name="assay" value="{{ batch.assay_id }}">
+        <input type="hidden" name="question" value="{{ key }}">
+        <button class="btn theme-primary" type="submit">{% if old %}Restore previous draft{% else %}Clear newly added draft{% endif %}</button>
+      </form>
+    </details>
+  {% endfor %}
+  {% endif %}
+{% empty %}<p>No online draft changes recorded.</p>{% endfor %}
+{% endblock %}

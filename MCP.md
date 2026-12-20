@@ -60,3 +60,13 @@ Apply `0054_mcp_creation` before updating the API. Existing grants do not gain c
 ## MCP creation limits
 
 Apply migration `0055_mcp_creation_limits`. In Django admin → Users → select the researcher → MCP creation limits, set the number of new investigations, studies and assays allowed per rolling 60 minutes. Each defaults to 2; 0 disables that type. Limits are per account across grants, devices and workspaces. Only successful MCP creations count. The server locks the user for the atomic request; a blocked level returns HTTP 429 for the entire path. Retry-After is in seconds when time alone can resolve the limit. Do not automatically retry. Contact the ToxTempAssistant maintainer for increased limits. Reads, draft sync and website forms are unaffected.
+
+### Reviewed sync receipts (migration 0056)
+
+Managed online checkouts send paired session_uuid and sync_uuid on sync. These
+optional fields leave the standalone CLI request unchanged (contract 1). The
+same user, assay and batch ID replay the original receipt, not a new write;
+changed payloads conflict. Always reconcile an uncertain result against a fresh
+checkout. The account MCP history page groups the signed-in author's batches
+and offers per-question restoration only while the submitted revision is current
+and editable. A new answer is cleared, not deleted. Restore creates history.

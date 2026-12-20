@@ -304,6 +304,7 @@ urlpatterns += [
     # Data API. "preview" has no stability promise until the contract is agreed;
     # the frozen version will live under api/v1/ (see toxtempass/api.py).
     path("account/mcp/", mcp_api.account, name="mcp_account"),
+    path("account/mcp/history/", mcp_api.history, name="mcp_history"),
     path("api/preview/mcp/me/", mcp_api.me, name="mcp_me"),
     path("api/preview/mcp/isa/", mcp_api.isa, name="mcp_isa"),
     path("api/preview/mcp/assays/", mcp_api.assays, name="mcp_assays"),

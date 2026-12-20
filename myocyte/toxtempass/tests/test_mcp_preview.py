@@ -428,3 +428,41 @@ def test_person_admin_has_mcp_limits(client):
     page = client.get(reverse("admin:toxtempass_person_change", args=[user.pk]))
     for level in ("investigation", "study", "assay"):
         assert f'name="mcp_{level}_limit"' in page.content.decode()
+
+
+def test_restore_own_sync_only_while_revision_is_current(client):
+    from uuid import uuid4
+
+    q = QuestionFactory(subsection__section__question_set__label="restore")
+    assay = AssayFactory(question_set=q.subsection.section.question_set)
+    owner = assay.study.investigation.owner
+    AnswerFactory(assay=assay, question=q, accepted=False, answer_text="Before")
+    path = BASE + f"assays/{assay.pk}/"
+    key = str(q.pk)
+    auth = grant(client, owner, write=True)
+    initial = client.get(path, **auth).json()
+    body = {
+        "template": initial["template"],
+        "session_uuid": str(uuid4()),
+        "sync_uuid": str(uuid4()),
+        "changes": {
+            key: {
+                "revision": initial["answers"][key]["revision"],
+                "text": "After",
+                "abstained": False,
+            }
+        },
+    }
+    assert (
+        client.post(
+            path + "sync/", body, content_type="application/json", **auth
+        ).status_code
+        == 200
+    )
+    client.force_login(owner)
+    url = "/account/mcp/history/"
+    assert body["session_uuid"] in client.get(url).content.decode()
+    form = {"batch": body["sync_uuid"], "assay": assay.pk, "question": key}
+    assert client.post(url, form).status_code == 302
+    assert client.get(path, **auth).json()["answers"][key]["text"] == "Before"
+    assert client.post(url, form).status_code == 409

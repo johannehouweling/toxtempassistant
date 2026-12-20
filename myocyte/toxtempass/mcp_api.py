@@ -594,3 +594,75 @@ def _create_record(
     if siblings.filter(title__iexact=form.cleaned_data["title"]).exists():
         return JsonResponse({"error": "Title already used under this parent"}, status=409)
     return form.save()
+
+
+@never_cache
+@login_required(login_url="/login/")
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def history(request: HttpRequest) -> HttpResponse:
+    """Website-only restoration. Never overwrite a subsequent edit or delete history."""
+    from django.shortcuts import render
+
+    user = request.user
+    if not eligible(user):
+        return HttpResponse(status=403)
+    batches = McpSyncBatch.objects.filter(user=user).select_related("assay")
+    if request.method == "GET":
+        groups = {}
+        for batch in batches.order_by("-created_at"):
+            if not batch.previous or not batch.assay.is_accessible_by(user):
+                continue
+            group = groups.setdefault((batch.assay_id, batch.session_uuid), [])
+            for key, previous in batch.previous.items():
+                revisions = Answer.history.filter(
+                    assay_id=batch.assay_id, question_id=int(key)
+                ).in_bulk([v for v in (previous, batch.revisions[key]) if v])
+                current = revisions.get(batch.revisions[key])
+                if current and (not previous or previous in revisions):
+                    group.append((batch, key, current, revisions.get(previous)))
+        return render(request, "mcp_history.html", {"groups": groups.values()})
+    try:
+        batch = batches.get(
+            assay_id=int(request.POST["assay"]), sync_uuid=UUID(request.POST["batch"])
+        )
+        key = request.POST["question"]
+        previous = batch.previous[key]
+    except (ValueError, KeyError, McpSyncBatch.DoesNotExist):
+        return HttpResponse(status=404)
+    assay = Assay.objects.select_for_update().get(pk=batch.assay_id)
+    if (
+        assay.demo_lock
+        or assay.demo_template
+        or not assay.is_accessible_by(user)
+        or not assay.is_accessible_by(user, "change")
+    ):
+        return HttpResponse(status=403)
+    rows = list(assay.answers.select_for_update().filter(question_id=int(key)))
+    base = snapshot(assay)
+    item = base["answers"].get(key)
+    if (
+        len(rows) != 1
+        or not item
+        or item["linked"]
+        or item["accepted"]
+        or item["revision"] != batch.revisions[key]
+        or base["template"] != batch.template
+        or assay.status in (LLMStatus.BUSY, LLMStatus.SCHEDULED)
+    ):
+        return HttpResponse(
+            "Answer changed, protected or busy. Nothing restored.", status=409
+        )
+    answer = rows[0]
+    old = answer.history.filter(
+        history_id=previous, assay_id=assay.pk, question_id=int(key)
+    ).first()
+    if previous and not old:
+        return HttpResponse(status=409)
+    answer.answer_text = old.answer_text if old else ""
+    answer.llm_abstained = old.llm_abstained if old else None
+    answer.accepted = False
+    answer._history_user = user
+    answer._change_reason = "Restored pre-MCP draft"
+    answer.save()
+    return redirect("mcp_history")
