@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.70.1 (2026-12-20)
+
+### Bug Fixes
+
+- **migrations**: Pin historical Django Q dependency and stop startup on migration failure
+  ([`0c745bd`](https://github.com/johannehouweling/toxtempassistant/commit/0c745bdf354da538eac1d44028c2ca9de5846842))
+
+
 ## v3.70.0 (2026-12-20)
 
 ### Features
