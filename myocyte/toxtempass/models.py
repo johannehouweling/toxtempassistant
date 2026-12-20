@@ -447,6 +447,17 @@ class Assay(AccessibleModel):
         question_set (otherwise the seeded copy is hidden from the overview).
         """
         super().clean()
+        if (
+            self.pk
+            and self.question_set_id
+            and self.answers.exclude(
+                question__subsection__section__question_set_id=self.question_set_id
+            ).exists()
+        ):
+            raise ValidationError(
+                "This ToxTemp has answers in another question set, which moving it "
+                "would hide."
+            )
         if self.demo_template:
             if self.demo_source_id is not None:
                 raise ValidationError(
