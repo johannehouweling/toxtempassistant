@@ -106,6 +106,8 @@ def test_personal_checkout_and_revoke(client):
     other = AssayFactory(question_set=assay.question_set)
     auth = grant(client, user)
     me = BASE + "me/"
+    assert "author_email" not in client.get(me, **auth).json()
+    assert "author_email" not in client.get(me, {"approval": "1"}, **auth).json()
     for path in (me, BASE + "assays/", BASE + f"assays/{assay.pk}/"):
         check(client.get(path, **auth), path)
     assert client.get(me, **auth).json()["workspaces"][0]["id"] == workspace.pk
@@ -142,6 +144,10 @@ def test_sync_requires_write_and_never_accepts_or_overwrites(client):
 
     assert send().status_code == 403
     auth = grant(client, owner, write=True)
+    approval = client.get(BASE + "me/", {"approval": "1"}, **auth)
+    check(approval, BASE + "me/")
+    assert approval.json()["author_email"] == owner.email
+    assert "author_email" not in client.get(BASE + "me/", **auth).json()
     change["accepted"] = True
     assert send().status_code == 400
     del change["accepted"]

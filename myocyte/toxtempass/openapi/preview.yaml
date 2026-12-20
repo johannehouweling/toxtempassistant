@@ -172,6 +172,10 @@ paths:
       security: [{personalMcp: []}]
       parameters:
         - {$ref: '#/components/parameters/McpVersion'}
+        - name: approval
+          in: query
+          description: Include the authenticated grant holder's own email for a creation or draft approval.
+          schema: {type: string, enum: ['1']}
       responses:
         '412': {$ref: '#/components/responses/McpMismatch'}
         "401": {$ref: '#/components/responses/McpError'}
@@ -186,6 +190,7 @@ paths:
                 properties:
                   id: {type: integer}
                   api_version: {type: integer, const: 1}
+                  author_email: {type: string, format: email}
                   permissions:
                     type: object
                     required: [read, create, drafts]

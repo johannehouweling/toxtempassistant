@@ -135,10 +135,14 @@ def personal(view):  # noqa: ANN001, ANN201
 @require_GET
 @personal
 def me(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
-    """List the researcher's memberships without contact information."""
+    """Include the grant holder's own email only for an online write preview."""
+    approval = request.GET.get("approval") == "1" and (
+        grant.allow_creation or grant.allow_drafts
+    )
     return JsonResponse(
         {
             "id": grant.user_id,
+            **({"author_email": grant.user.email} if approval else {}),
             "api_version": MCP_API_VERSION,
             "permissions": {
                 "read": True,
