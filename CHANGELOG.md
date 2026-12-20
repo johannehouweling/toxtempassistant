@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v4.2.0 (2026-12-20)
+
+### Features
+
+- **account**: Group MCP history by session and restore current editable drafts
+  ([`158533d`](https://github.com/johannehouweling/toxtempassistant/commit/158533db084de68249b34e14f3532efa72cc7222))
+
+- **sync**: Persist atomic, scoped idempotency receipts and revision references
+  ([`4327979`](https://github.com/johannehouweling/toxtempassistant/commit/432797948d9e756dfb6c79965be9b112bd5c07e4))
+
+
 ## v4.1.0 (2026-12-20)
 
 ### Documentation
