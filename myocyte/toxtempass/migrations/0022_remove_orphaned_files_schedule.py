@@ -20,7 +20,9 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("toxtempass", "0021_assay_created_by_study_created_by"),
-        ("django_q", "__latest__"),
+        # This was the latest migration in django-q2 1.9.0 when 0022 shipped.
+        # A moving dependency makes previously valid installations inconsistent.
+        ("django_q", "0018_task_success_index"),
     ]
 
     operations = [

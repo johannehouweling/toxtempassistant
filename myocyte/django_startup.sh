@@ -16,7 +16,10 @@ echo ">>> Waiting for the database to be ready"
 sleep 3
 
 echo ">>> About to migrate"
-python3 manage.py migrate --no-input
+if ! python3 manage.py migrate --no-input; then
+  echo "Database migration failed; refusing to start Django or its workers." >&2
+  exit 1
+fi
 echo "<<< Migrated."
 sleep 0.1
 
