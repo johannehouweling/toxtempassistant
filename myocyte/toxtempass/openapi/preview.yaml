@@ -608,7 +608,6 @@ components:
         - creation_date
         - filename
         - reference_toxtemp
-        - toxtemp_iri
         - website
         - models_used
         - config
@@ -626,12 +625,6 @@ components:
         reference_toxtemp:
           type: [string, "null"]
           description: DOI of the ToxTemp template publication.
-        toxtemp_iri:
-          type: string
-          format: uri
-          description: |
-            Persistent identifier of ToxTemp as a FAIR-enabling resource (its FIP
-            Wizard record): the standard this document follows.
         website: {type: string}
         models_used:
           type: array
@@ -768,17 +761,16 @@ components:
           type: [string, "null"]
           format: uri
           description: |
-            Persistent identifier of the published question set whose wording that
-            questionnaire version has, for example
-            https://w3id.org/toxtempassistant/questions/v1; its version need not match
-            question_set. Null if it has none.
+            Persistent identifier of that questionnaire version, for example
+            https://w3id.org/toxtempassistant/questions/v1. Null until the version
+            has been published.
         question_set_release:
           type: [string, "null"]
           format: uri
           description: |
-            The nanopublication index that is the release of that published question
-            set: it fixes the exact published wording of every question. Null if it
-            has none.
+            The nanopublication index that is the release of that questionnaire
+            version: it fixes the exact published wording of every question. Null
+            until the version has been published.
         completion_time_seconds:
           type: [integer, "null"]
           description: Null in an earlier version, because it is not recorded.

@@ -200,11 +200,6 @@ def build_crate(
     ))
     if questions:
         method["hasPart"] = questions
-    method["conformsTo"] = crate.add(ContextEntity(
-        crate,
-        metadata.get("toxtemp_iri") or Config.toxtemp_iri,
-        properties={"@type": "CreativeWork", "name": "ToxTemp"},
-    ))
     crate.mainEntity = method
 
     # The template the questions come from, credited as CC BY 4.0 asks.
