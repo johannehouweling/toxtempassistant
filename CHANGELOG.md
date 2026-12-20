@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.69.0 (2026-12-20)
+
+### Features
+
+- **api**: Support personal grants, assay checkout and draft sync for the desktop client
+  ([`f453cb5`](https://github.com/johannehouweling/toxtempassistant/commit/f453cb56df0c9b58c17f6e2d1f18b23b94146856))
+
+
 ## v3.68.1 (2026-12-19)
 
 ### Bug Fixes
