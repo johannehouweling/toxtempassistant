@@ -85,7 +85,10 @@ paths:
               type: object
               additionalProperties: false
               required: [template, changes]
+              dependentRequired: {session_uuid: [sync_uuid], sync_uuid: [session_uuid]}
               properties:
+                session_uuid: {type: string, format: uuid}
+                sync_uuid: {type: string, format: uuid, description: Replay the same batch only; changed content returns 409.}
                 template: {type: string}
                 changes:
                   type: object

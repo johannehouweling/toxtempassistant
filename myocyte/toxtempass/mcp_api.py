@@ -6,6 +6,7 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 from typing import Literal
+from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -29,6 +30,7 @@ from .models import (
     Investigation,
     LLMStatus,
     McpCreationUsage,
+    McpSyncBatch,
     Person,
     PersonalMcpGrant,
     Question,
@@ -284,6 +286,8 @@ class Submission(BaseModel):
     """One atomic batch for a fixed questionnaire."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
+    session_uuid: UUID | None = None
+    sync_uuid: UUID | None = None
     template: str
     changes: dict[str, Proposal] = Field(min_length=1, max_length=200)
 
@@ -315,6 +319,17 @@ def sync(request: HttpRequest, grant: PersonalMcpGrant, assay_id: int) -> JsonRe
         batch = Submission.model_validate_json(request.body)
     except ValidationError:
         return JsonResponse({"error": "Invalid submission"}, status=400)
+    if bool(batch.sync_uuid) != bool(batch.session_uuid):
+        return JsonResponse({"error": "Supply both identifiers"}, status=400)
+    digest = hash_token(json.dumps(batch.model_dump(mode="json"), sort_keys=True))
+    if batch.sync_uuid:
+        receipt = McpSyncBatch.objects.filter(
+            user=grant.user, assay=assay, sync_uuid=batch.sync_uuid
+        ).first()
+        if receipt:
+            if receipt.digest != digest:
+                return JsonResponse({"error": "Batch identifier reused"}, status=409)
+            return JsonResponse({"revisions": receipt.revisions})
     rows = list(assay.answers.select_for_update())
     current = {str(a.question_id): a for a in rows}
     base = snapshot(assay)
@@ -357,6 +372,17 @@ def sync(request: HttpRequest, grant: PersonalMcpGrant, assay_id: int) -> JsonRe
         answer._change_reason = "External AI draft via local MCP"
         answer.save()
         revisions[key] = answer.history.first().history_id
+    if batch.sync_uuid:
+        McpSyncBatch.objects.create(
+            user=grant.user,
+            assay=assay,
+            session_uuid=batch.session_uuid,
+            sync_uuid=batch.sync_uuid,
+            digest=digest,
+            template=batch.template,
+            revisions=revisions,
+            previous={key: proposal.revision for key, proposal in updates},
+        )
     return JsonResponse({"revisions": revisions})
 
 

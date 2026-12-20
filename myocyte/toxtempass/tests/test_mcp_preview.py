@@ -127,6 +127,8 @@ def test_personal_checkout_and_revoke(client):
 
 
 def test_sync_requires_write_and_never_accepts_or_overwrites(client):
+    from uuid import uuid4
+
     q = QuestionFactory(subsection__section__question_set__label="mcp-sync")
     locked = QuestionFactory(subsection=q.subsection)
     assay = AssayFactory(question_set=q.subsection.section.question_set)
@@ -158,12 +160,16 @@ def test_sync_requires_write_and_never_accepts_or_overwrites(client):
     assert send().status_code == 409
     assert key not in client.get(path, **auth).json()["answers"]
     del body["changes"][str(locked.pk)]
+    body.update(session_uuid=str(uuid4()), sync_uuid=str(uuid4()))
     result = send()
     check(result, path + "sync/", "post")
     assert result.status_code == 200
     after = client.get(path, **auth).json()["answers"][key]
     assert after["text"] == "Local draft" and not after["accepted"]
     assert send().json() == result.json()
+    change.update(revision=after["revision"], text="Different payload")
+    assert send().status_code == 409
+    change["revision"] = None
     change["text"] = "Conflicting draft"
     assert send().status_code == 409
     assert client.get(path, **auth).json()["answers"][key] == after

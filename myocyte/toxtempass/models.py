@@ -1843,3 +1843,24 @@ class EmailLog(models.Model):
     def __str__(self) -> str:
         """Represent as string."""
         return f"{self.kind} to {self.recipient or '-'} ({self.status})"
+
+
+class McpSyncBatch(models.Model):
+    """Receipt and history references only; answer text stays in Answer history."""
+
+    user = models.ForeignKey(Person, on_delete=models.CASCADE)
+    assay = models.ForeignKey(Assay, on_delete=models.CASCADE)
+    session_uuid = models.UUIDField(db_index=True)
+    sync_uuid = models.UUIDField()
+    digest = models.CharField(max_length=64)
+    template = models.CharField(max_length=64)
+    revisions = models.JSONField()
+    previous = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "assay", "sync_uuid"], name="mcp_batch_receipt"
+            )
+        ]
