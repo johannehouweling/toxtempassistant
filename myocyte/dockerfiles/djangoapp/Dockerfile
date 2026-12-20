@@ -90,8 +90,8 @@ COPY pyproject.toml poetry.lock ./
 # dependency only downloads the new wheel instead of refetching the whole set.
 RUN --mount=type=cache,target=/root/.cache/pypoetry \
     if [ "$TESTING" = "true" ]; then \
-    echo "🧪 TESTING mode: installing ALL deps (incl. dev, not eval)"; \
-    poetry install --no-interaction --with "dev" --without "eval"; \
+    echo "🧪 TESTING mode: installing ALL deps (incl. dev and nanopub, not eval)"; \
+    poetry install --no-interaction --with "dev,nanopub" --without "eval"; \
     else \
     echo "🚀 Production mode: installing only main deps"; \
     poetry install --no-interaction; \

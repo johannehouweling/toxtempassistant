@@ -7,6 +7,7 @@ from django.test import RequestFactory
 from rdflib import Graph
 from rocrate_validator import services
 
+from toxtempass import Config
 from toxtempass.export import (
     export_assay_to_file,
     generate_json_from_assay,
@@ -114,7 +115,9 @@ def test_root_and_main_entity(toxtemp):
     assert root["identifier"] == root["url"] == LANDING
     assert by_id[root["license"]["@id"]]["name"] == LICENSE
     assert root["description"] == "Neurite outgrowth in LUHMES cells."
-    assert "LabProtocol" in by_id[root["mainEntity"]["@id"]]["@type"]
+    method = by_id[root["mainEntity"]["@id"]]
+    assert "LabProtocol" in method["@type"]
+    assert by_id[method["conformsTo"]["@id"]]["@id"] == Config.toxtemp_iri
     assert by_id[root["isBasedOn"]["@id"]]["@type"] == "ScholarlyArticle"
 
 

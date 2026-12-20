@@ -1,20 +1,22 @@
 """The ToxTemp questions as nanopublications: what is built, and what is refused.
 
-Everything here runs offline. Only the signing test signs anything, with a key
-made for the test, and it needs the optional ``nanopub`` group.
+Runs offline with test keys; live runs go to a made-up network.
 """
 
+import hashlib
 import json
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timezone
 from io import StringIO
+from types import SimpleNamespace
 
 import pytest
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from rdflib import Dataset, Literal, URIRef
-from rdflib.namespace import DCTERMS, PROV, RDF, RDFS, SKOS
+from rdflib.namespace import DCTERMS, OWL, PROV, RDF, RDFS, SKOS
 
 from toxtempass import Config, question_iris
 from toxtempass.export import generate_json_from_assay
@@ -106,13 +108,23 @@ def test_the_set_is_toxtempassistants_question_set_not_toxtemp(source, terms):
     scheme, this = URIRef(V1), cmd.TEMP[""]
 
     assert (scheme, RDF.type, SKOS.ConceptScheme) in assertion
+    # One name for every version.
     assert assertion.value(scheme, SKOS.prefLabel) == Literal(
-        "ToxTempAssistant question set v1"
+        "ToxTemp question set"
     )
+    assert assertion.value(scheme, OWL.versionInfo) == Literal("v1")
     # A typed citation (CiTO): the set is derived from the paper.
     assert (scheme, cmd.CITO.citesAsSourceDocument, PAPER) in assertion
     # It follows ToxTemp and says so, pointing at the record FIPs declare.
     assert (scheme, DCTERMS.conformsTo, cmd.TOXTEMP_RECORD) in assertion
+    assert (scheme, DCTERMS.conformsTo, cmd.OECD_GD211) in assertion
+    assert str(assertion.value(scheme, SKOS.definition)) == (
+        f"Questions as cited from the ToxTemp template (Krebs et al., ALTEX 2019, "
+        f"{PAPER}) to "
+        "describe non-guideline cell-based toxicological test methods in line with "
+        f"OECD Guidance Document 211 (GD211, OECD 2017, {cmd.OECD_GD211}). Questions "
+        "are used by ToxTempAssistant."
+    )
     # It lists its sections, so the set leads to every question.
     assert set(assertion.objects(scheme, SKOS.hasTopConcept)) == {
         URIRef(t.iri) for t in terms if t.kind == "section"
@@ -138,11 +150,6 @@ def test_the_set_says_nothing_a_later_term_could_contradict(source, terms):
     """The set goes out with the first term and is frozen from then on."""
     definition = term(terms, "set").definition
 
-    assert "Each question's provenance says whether it quotes the paper" in definition
-    assert definition.endswith(
-        "The 7 questions the paper lists under 1.2 are listed separately here, "
-        "as 1.2a to 1.2g."
-    )
     # Finding another reworded question later leaves the published set as it is.
     more = cmd.terms_from(source, "v1", adapted=frozenset({"1.2", "9.3"}))
     assert term(more, "set").definition == definition
@@ -235,15 +242,59 @@ def test_a_published_set_is_frozen(terms):
 
 
 def test_the_questionnaire_file_matches_every_published_release():
-    """Edit a published question set and this fails: make a new version instead."""
-    releases = sorted(settings.BASE_DIR.glob("nanopubs_ToxTemp_*.live.json"))
-    if not releases:
+    """Edit a published question set and this fails: make a new version instead.
+
+    Our own words, not a question's, may differ until --supersede.
+    """
+    records = sorted(settings.BASE_DIR.glob("ToxTemp_*.nanopubs.json"))
+    if not records:
         pytest.skip("no question set has been published to the live network yet")
-    for path in releases:
-        label = path.name.removeprefix("nanopubs_ToxTemp_").removesuffix(".live.json")
-        data = json.loads((settings.BASE_DIR / f"ToxTemp_{label}.json").read_text())
-        terms = cmd.terms_from(data, label, cmd.ADAPTED_QUESTIONS.get(label, frozenset()))
-        assert cmd.frozen_problems(terms, json.loads(path.read_text())) == [], path.name
+    for path in records:
+        record = json.loads(path.read_text())
+        data = json.loads(path.with_name(path.name.replace(".nanopubs", "")).read_text())
+        version = record["set"]["iri"].rsplit("/", 1)[-1]
+        terms = cmd.terms_from(data, version, cmd.ADAPTED_QUESTIONS[version])
+        cmd.refuse_to_publish(terms, record, {}, path.name, supersede=True)
+        assert data["question_set_iri"] == record["set"]["iri"], path.name
+        assert data["question_set_release"] == record["index"]["nanopub"], path.name
+
+
+def test_v2_carries_each_published_identifier_on_its_own_question():
+    v2 = json.loads((settings.BASE_DIR / "ToxTemp_v2.json").read_text())
+    record = json.loads((settings.BASE_DIR / "ToxTemp_v2.nanopubs.json").read_text())
+    terms = cmd.terms_from(v2, "v1", cmd.ADAPTED_QUESTIONS["v1"])
+    attached = []
+    for section in v2["sections"]:
+        attached.append(section["iri"])
+        for sub in section["subsections"]:
+            attached.append(sub["iri"])
+            attached += [q["iri"] for q in sub.get("subquestions", [])]
+
+    assert attached == [t.iri for t in terms[1:]]
+    assert attached == [record[t.key]["iri"] for t in terms[1:]]
+    assert v2["question_set_iri"] == record["set"]["iri"] == terms[0].iri
+
+
+def test_toxtemp_v1_never_changes():
+    """ToxTemps were answered against it: a change belongs in a new version."""
+    v1 = (settings.BASE_DIR / "ToxTemp_v1.json").read_bytes()
+    assert hashlib.sha256(v1).hexdigest() == (
+        "d1e31fb77de9079223ae67c735226233f0e58d8a4d0a7cfbfc063c1ab6b2e929"
+    )
+
+
+def test_v2_loads_like_any_question_set(db):
+    question_set = create_questionset_from_json("v2", PersonFactory())
+    v2 = json.loads((settings.BASE_DIR / "ToxTemp_v2.json").read_text())
+
+    assert question_set.label == "v2"
+    assert Question.objects.filter(
+        subsection__section__question_set=question_set
+    ).count() == sum(
+        1 + len(sub.get("subquestions", []))
+        for section in v2["sections"]
+        for sub in section["subsections"]
+    )
 
 
 def test_the_app_and_the_publish_command_number_the_real_questionnaire_alike(
@@ -296,7 +347,7 @@ def test_a_dry_run_lists_every_term_and_sends_nothing(monkeypatch):
 
     monkeypatch.setattr(cmd.requests, "post", no_network)
     out = StringIO()
-    lookups = sorted(settings.BASE_DIR.glob("nanopubs_ToxTemp_v1.*.json"))
+    lookups = sorted(settings.BASE_DIR.glob("ToxTemp_*.nanopubs*.json"))
     before = [(path, path.read_bytes()) for path in lookups]
 
     call_command("publish_question_nanopubs", "--label", "v1", stdout=out)
@@ -305,7 +356,7 @@ def test_a_dry_run_lists_every_term_and_sends_nothing(monkeypatch):
     assert "1.2g" in out.getvalue()
     assert V1 in out.getvalue()
     # It writes no lookup file and leaves an existing one (a real release) alone.
-    lookups = sorted(settings.BASE_DIR.glob("nanopubs_ToxTemp_v1.*.json"))
+    lookups = sorted(settings.BASE_DIR.glob("ToxTemp_*.nanopubs*.json"))
     assert [(path, path.read_bytes()) for path in lookups] == before
 
 
@@ -377,7 +428,7 @@ def test_a_rerun_after_a_failure_publishes_nothing_twice(source, tmp_path):
     assert (DCTERMS.creator, ORCID) in about_release
     assert (DCTERMS.license, cmd.CC_BY) in about_release
     assert [o for p, o in about_release if p == RDFS.label] == [
-        Literal(f"ToxTempAssistant question set v1, published {today}")
+        Literal(f"ToxTemp question set v1, published {today}")
     ]
 
 
@@ -393,13 +444,13 @@ def test_a_term_on_the_network_but_not_in_the_file_is_never_signed_again(
     lookup_path = tmp_path / "lookup.json"
     sent = []
 
-    with pytest.raises(ValueError, match="not in lookup.json"):
+    with pytest.raises(ValueError, match="not as lookup.json records it"):
         cmd.publish(
             terms,
             profile,
             lookup_path,
             sent.append,
-            introduced={V1: "https://w3id.org/np/RA-from-another-checkout"},
+            introduced={V1: {"https://w3id.org/np/RA-from-another-checkout"}},
         )
     assert sent == []
     assert not lookup_path.exists()
@@ -407,9 +458,13 @@ def test_a_term_on_the_network_but_not_in_the_file_is_never_signed_again(
     # What the file records is no obstacle.
     cmd.publish(terms, profile, lookup_path, sent.append)
     lookup = json.loads(lookup_path.read_text())
-    on_network = {e["iri"]: e["nanopub"] for e in lookup.values() if "iri" in e}
+    on_network = {e["iri"]: {e["nanopub"]} for e in lookup.values() if "iri" in e}
     cmd.publish(terms, profile, lookup_path, sent.append, introduced=on_network)
     assert len(sent) == 4  # 3 terms and the index, once
+    # A second version made elsewhere is refused too.
+    duplicate = on_network | {V1: on_network[V1] | {"https://w3id.org/np/RA-copy"}}
+    with pytest.raises(ValueError, match=V1):
+        cmd.publish(terms, profile, lookup_path, sent.append, introduced=duplicate)
 
 
 def test_a_second_run_at_the_same_time_is_refused(tmp_path):
@@ -418,6 +473,330 @@ def test_a_second_run_at_the_same_time_is_refused(tmp_path):
     with cmd._one_run_at_a_time(lookup_path):
         with pytest.raises(ValueError, match="Another run"):
             cmd.publish([], None, lookup_path, lambda trig: None)
+    assert (tmp_path / ".lookup.json.lock").exists()
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_the_sections_are_frozen_with_the_set(source, terms):
+    the_set = term(terms, "set")
+    published = {
+        "set": {
+            "iri": V1,
+            "label": the_set.label,
+            "definition": the_set.definition,
+            "trig": cmd._trig(the_set, ORCID, "Test Person"),
+        }
+    }
+    assert cmd.frozen_problems(terms, published) == []
+
+    without_11 = {**source, "sections": source["sections"][:-1]}
+    fewer = cmd.terms_from(without_11, "v1", adapted=frozenset())
+    assert cmd.frozen_problems(fewer, published) == [
+        "the set's sections are not the ones it was published with"
+    ]
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_the_network_query_counts_only_valid_introductions_of_this_set():
+    def np(name):
+        return f"https://w3id.org/np/{name}"
+
+    def signed(name, key, pubinfo):
+        this = np(name)
+        return (
+            f"<{this}/Head> {{ <{this}> np:hasPublicationInfo <{this}/info> . }}"
+            f"<{this}/info> {{ <{this}> {pubinfo} . }}"
+            f'npa:graph {{ <{this}> npa:hasValidSignatureForPublicKeyHash "{key}" . }}'
+        )
+
+    def introduction(name, iri, key="ours"):
+        return signed(name, key, f"npx:introduces <{iri}>")
+
+    def invalidates(newer, older, key):
+        return signed(newer, key, "a npx:Nanopub") + (
+            f"npa:graph {{ <{np(newer)}> npx:invalidates <{np(older)}> . }}"
+        )
+
+    network = Dataset()
+    network.parse(
+        format="trig",
+        data="@prefix np: <http://www.nanopub.org/nschema#> ."
+        "@prefix npx: <http://purl.org/nanopub/x/> ."
+        "@prefix npa: <http://purl.org/nanopub/admin/> ."
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> ."
+        + introduction("RA-ours", f"{V1}/5.2")
+        # superseded with the key that signed it: gone
+        + introduction("RA-superseded", f"{V1}/5.3")
+        + invalidates("RA-newer", "RA-superseded", key="ours")
+        # 'retracted' by someone else's key: still there
+        + introduction("RA-kept", f"{V1}/5.4")
+        + invalidates("RA-stranger", "RA-kept", key="theirs")
+        # another question set, and a claim inside someone's assertion
+        + introduction("RA-v10", f"{V1}0/1.1")
+        + f"<{np('RA-other')}/assertion> {{ <{np('x')}> npx:introduces <{V1}/9.9> . }}"
+        # the release of this set counts, another set's does not
+        + signed("RA-release", "ours", f"a npx:NanopubIndex ; rdfs:seeAlso <{V1}>")
+        + signed("RA-v2-release", "ours", f"a npx:NanopubIndex ; rdfs:seeAlso <{V1}0>"),
+    )
+
+    rows = {(str(r.iri), str(r.np)) for r in network.query(cmd.introductions_query(V1))}
+
+    assert rows == {
+        (f"{V1}/5.2", np("RA-ours")),
+        (f"{V1}/5.4", np("RA-kept")),
+        ("index", np("RA-release")),
+    }
+
+
+@pytest.fixture
+def live(monkeypatch, tmp_path):
+    """A made-up live network: nothing leaves the machine."""
+    nanopub = pytest.importorskip("nanopub")
+    from nanopub.definitions import NANOPUB_REGISTRY_URLS
+
+    profile = nanopub.Profile(agent_id=str(ORCID), name="Test Person")
+    record = tmp_path / "ToxTemp_v1.nanopubs.json"
+    state = SimpleNamespace(
+        record=record, posts=[], prompts=[], statuses=[], network={}, query=None,
+        reads=[], sleeps=[], unserved=set(), late=False,
+    )  # fmt: skip
+
+    def post(url, data, headers, timeout, allow_redirects=True):
+        trig = data.decode()
+        state.posts.append({"url": url, "redirects": allow_redirects, "trig": trig})
+        status = state.statuses.pop(0) if state.statuses else 201
+        return SimpleNamespace(status_code=status, reason="", text="")
+
+    def get(url, params=None, headers=None, timeout=None):
+        if url == cmd.QUERY_SERVICE:
+            rows = [
+                {"iri": {"value": iri}, "np": {"value": nanopub}}
+                for iri, nanopubs in state.network.items()
+                for nanopub in nanopubs
+            ]
+            answer = state.query or {"results": {"bindings": rows}}
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
+        state.reads.append(url)
+        code = url.rsplit("/", 1)[-1]
+        posted = any(code in p["trig"] for p in state.posts)
+        first_ask = state.reads.count(url) == 1
+        served = (
+            url.startswith(NANOPUB_REGISTRY_URLS[1])
+            and posted
+            and code not in state.unserved
+            and not (state.late and first_ask)
+        )
+        return SimpleNamespace(status_code=200 if served else 404)
+
+    def ask(prompt):
+        state.prompts.append(prompt)
+        return "publish live"
+
+    monkeypatch.setattr(nanopub, "load_profile", lambda: profile)
+    monkeypatch.setattr(question_iris, "lookup_path", lambda label, network: record)
+    monkeypatch.setattr(cmd.requests, "post", post)
+    monkeypatch.setattr(cmd.requests, "get", get)
+    monkeypatch.setattr(cmd.time, "sleep", state.sleeps.append)
+    monkeypatch.setattr("builtins.input", ask)
+    return state
+
+
+def run_live(*args):
+    out = StringIO()
+    call_command(
+        "publish_question_nanopubs", "--label", "v1", *args, "--publish", "live",
+        stdout=out,
+    )  # fmt: skip
+    return out.getvalue()
+
+
+def code(nanopub):
+    return nanopub.rsplit("/", 1)[-1]
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_a_live_run_signs_what_it_announces(live):
+    from nanopub.definitions import NANOPUB_REGISTRY_URLS
+
+    out = run_live("--only", "1.1,5.2")
+
+    assert "This signs 5 nanopublications, as" in out
+    assert len(live.prompts) == 1
+    assert len(live.posts) == 5
+    assert {(p["url"], p["redirects"]) for p in live.posts} == {
+        (NANOPUB_REGISTRY_URLS[0], False)
+    }
+    record = json.loads(live.record.read_text())
+    assert list(record) == ["set", "1", "1.1", "5", "5.2"]
+    assert not [entry for entry in record.values() if entry.get("pending")]
+
+    out = run_live("--only", "1.1,5.2")
+    assert "5 of 89 terms are recorded" in out
+    assert len(live.prompts) == 1
+
+    out = run_live()
+
+    assert "This signs 84 nanopublications and the index (the release), as" in out
+    assert len(live.posts) == 5 + 85
+    assert "index" in json.loads(live.record.read_text())
+
+    assert "holds the whole release" in run_live()
+    assert len(live.prompts) == 2
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_each_delivered_nanopublication_is_read_back_from_the_other_registry(live):
+    from nanopub.definitions import NANOPUB_REGISTRY_URLS
+
+    live.late = True  # the other registry copies them a moment later
+
+    out = run_live("--only", "1.1")
+
+    record = json.loads(live.record.read_text())
+    assert {code(url) for url in live.reads} == {
+        code(entry["nanopub"]) for entry in record.values()
+    }
+    assert all(url.startswith(NANOPUB_REGISTRY_URLS[1]) for url in live.reads)
+    assert live.sleeps == [30]  # one wait per run, not per item
+    assert "does not serve" not in out
+
+    # One that never shows up is named.
+    live.late, live.reads[:] = False, []
+    live.statuses = [201, 500]  # a stopped run still reads back what got its 201
+    with pytest.raises(CommandError, match="Stopped: 500"):
+        run_live("--only", "5.2")  # section 5 goes, then 5.2 fails
+    record = json.loads(live.record.read_text())
+    assert code(record["5"]["nanopub"]) in {code(url) for url in live.reads}
+    pending = record["5.2"]
+    assert pending["pending"] is True
+    live.unserved.add(code(pending["nanopub"]))
+    out = run_live("--only", "5.2")  # sends 5.2 again
+    assert f"does not serve these yet; check again later: {pending['nanopub']}" in out
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_a_refused_nanopublication_stays_pending_and_goes_again_unchanged(live):
+    live.statuses = [200]  # not 201: not known to be stored
+
+    with pytest.raises(CommandError, match="Stopped: 200"):
+        run_live("--only", "1.1")
+
+    record = json.loads(live.record.read_text())
+    assert list(record) == ["set"]
+    assert record["set"]["pending"] is True
+
+    out = run_live("--only", "1.1")
+
+    assert "This signs 2 nanopublications and sends 1 signed earlier again" in out
+    assert live.posts[1]["trig"] == live.posts[0]["trig"]
+    assert not json.loads(live.record.read_text())["set"].get("pending")
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+@pytest.mark.parametrize(
+    ("setup", "refusal"),
+    [
+        ("other checkout", "Already on the network"),
+        ("second version", "more than one nanopublication"),
+        ("second release", "Already on the network.*index"),
+        ("garbled record", "not valid JSON"),
+        ("record of the wrong shape", "not a record of entries"),
+        ("garbled signed set", "does not parse"),
+        ("garbled answer", "Could not ask"),
+        ("empty --only", "needs at least one question number"),
+        ("run going on", "Another run"),
+    ],
+)
+def test_a_live_run_refuses_before_asking(live, setup, refusal):
+    args = ["--only", "1.1"]
+    if setup in ("second version", "second release", "garbled signed set"):
+        run_live(*args)
+        record = json.loads(live.record.read_text())
+        live.network = {e["iri"]: {e["nanopub"]} for e in record.values()}
+        live.prompts[:], live.posts[:] = [], []
+    if setup == "other checkout":
+        live.network = {V1: {"https://w3id.org/np/RA-from-another-checkout"}}
+    elif setup == "second version":
+        live.network[V1].add("https://w3id.org/np/RA-copy")
+    elif setup == "second release":
+        live.network["index"] = {"https://w3id.org/np/RA-release-elsewhere"}
+    elif setup == "garbled record":
+        live.record.write_text("<<<<<<< HEAD\n")
+    elif setup == "record of the wrong shape":
+        live.record.write_text("[]")
+    elif setup == "garbled signed set":
+        record["set"]["trig"] = record["set"]["trig"][:200]
+        live.record.write_text(json.dumps(record))
+    elif setup == "garbled answer":
+        live.query = {"results": []}
+    elif setup == "empty --only":
+        args = ["--only", " , "]
+
+    with ExitStack() as held:
+        if setup == "run going on":
+            held.enter_context(cmd._one_run_at_a_time(live.record))
+        with pytest.raises(CommandError, match=refusal):
+            run_live(*args)
+
+    assert live.prompts == []
+    assert live.posts == []
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_our_own_wording_may_get_a_new_version_and_the_questions_never(
+    live, monkeypatch
+):
+    def signed(trig):
+        dataset = Dataset(default_union=True)
+        dataset.parse(data=trig, format="trig")
+        return dataset
+
+    run_live()  # every term and the release
+    # As if the set and the sub-questions had gone out under other names.
+    record = json.loads(live.record.read_text())
+    for key in ("1.2a", "1.2b", "1.2c", "1.2d", "1.2e", "1.2f", "1.2g"):
+        record[key]["label"] = f"{key} {record[key]['definition']}"
+    live.record.write_text(json.dumps(record))
+    before = record
+    monkeypatch.setattr(cmd, "SET_NAME", "Renamed question set")
+
+    with pytest.raises(CommandError, match="set is worded differently"):
+        run_live()
+    out = run_live("--supersede")
+
+    replaced = ["set", "1.2a", "1.2b", "1.2c", "1.2d", "1.2e", "1.2f", "1.2g"]
+    assert f"This signs new versions of {', '.join(replaced)} and a new index" in out
+    assert len(live.posts) == 90 + 9
+    after = json.loads(live.record.read_text())
+    kept = set(before) - set(replaced) - {"index"}
+    assert {k: after[k]["nanopub"] for k in kept} == {
+        k: before[k]["nanopub"] for k in kept
+    }
+    for key in [*replaced, "index"]:
+        assert after[key]["supersedes"] == before[key]["nanopub"]
+        assert {str(o) for o in signed(after[key]["trig"]).objects(
+            None, cmd.NPX.supersedes
+        )} == {before[key]["nanopub"]}  # fmt: skip
+    assert after["set"]["label"] == "Renamed question set"
+    assert after["1.2a"]["label"] == "1.2 Abstract, sub-question a"
+    assert (None, PROV.wasDerivedFrom, PAPER) in signed(after["1.2a"]["trig"])
+    assert cmd._index_members(after["index"]["trig"]) == {
+        after[key]["nanopub"] for key in after if key != "index"
+    }
+    assert "Nothing to publish" in run_live("--supersede")
+
+    record = json.loads(live.record.read_text())
+    record["5.2"]["definition"] = "An older wording?"
+    live.record.write_text(json.dumps(record))
+    with pytest.raises(CommandError, match="5.2 is worded differently"):
+        run_live("--supersede")
 
 
 def test_only_takes_the_named_terms_with_their_section_and_the_set(terms):
@@ -455,3 +834,70 @@ def test_a_first_few_questions_get_no_release_until_all_are_published(source, tm
     assert list(lookup) == ["set", "1", "1.2", "1.2a", "1.1", "1.2b", "index"]
     assert len(sent) == 7
     assert all(lookup[t.key]["nanopub"] in sent[-1] for t in terms)  # the release
+
+
+def test_loading_v2_makes_it_the_set_for_new_toxtemps_once(db):
+    """Runs init_db as django_startup.sh does."""
+    from toxtempass.models import QuestionSet
+
+    v1 = create_questionset_from_json("v1", PersonFactory())
+
+    call_command(
+        "init_db", "--label", "v2", "--if-missing", "--current",
+        "--display-name", "2019 v2", stdout=StringIO(),
+    )  # fmt: skip
+
+    v2 = QuestionSet.objects.get(label="v2")
+    assert v2.display_name == "2019 v2"
+    assert list(QuestionSet.objects.filter(is_visible=True)) == [v2]
+    v1.refresh_from_db()
+    assert not v1.is_visible
+
+    # Later starts change nothing, even after an admin shows v1 again.
+    QuestionSet.objects.filter(pk=v1.pk).update(is_visible=True)
+    out = StringIO()
+    call_command("init_db", "--label", "v2", "--if-missing", "--current", stdout=out)
+    assert "nothing to do" in out.getvalue()
+    assert QuestionSet.objects.filter(is_visible=True).count() == 2
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+def test_v2_is_handled_as_the_release_whose_identifiers_it_carries():
+    out = StringIO()
+    call_command("publish_question_nanopubs", "--label", "v2", stdout=out)
+    assert f"IRIs: {V1}/<number>" in out.getvalue()
+    # Never published afresh: no record for the test network, so no run.
+    with pytest.raises(CommandError, match="their record, .* is missing"):
+        call_command("publish_question_nanopubs", "--label", "v2", "--publish", "test")
+
+
+@pytest.mark.filterwarnings("ignore:Dataset:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:ConjunctiveGraph:DeprecationWarning")
+def test_superseding_from_v2_gives_the_abstract_its_first_labels_again(live):
+    """The maintainer's run, on the real record."""
+    real = json.loads((settings.BASE_DIR / "ToxTemp_v2.nanopubs.json").read_text())
+    live.record.write_text(json.dumps(real))
+
+    out = StringIO()
+    call_command(
+        "publish_question_nanopubs", "--label", "v2", "--supersede", "--publish", "live",
+        stdout=out,
+    )  # fmt: skip
+
+    after = json.loads(live.record.read_text())
+    labels = {key: real[key]["label"] for key in real if key != "index"}
+    changed = {key for key in labels if after[key]["label"] != labels[key]}
+    if not changed:  # first labels restored already
+        assert live.posts == []
+        return
+    assert changed == {f"1.2{letter}" for letter in "abcdefg"}
+    assert len(live.posts) == len(changed) + 1  # and a new index
+    for key in changed:
+        assert after[key]["label"] == f"1.2 Abstract, sub-question {key[-1]}"
+        assert after[key]["supersedes"] == real[key]["nanopub"]
+    assert after["index"]["supersedes"] == real["index"]["nanopub"]
+    assert sorted(map(code, live.reads)) == sorted(
+        code(after[key]["nanopub"]) for key in [*changed, "index"]
+    )  # read back from the other registry
+    kept = set(real) - changed - {"index"}
+    assert {key: after[key] for key in kept} == {key: real[key] for key in kept}
