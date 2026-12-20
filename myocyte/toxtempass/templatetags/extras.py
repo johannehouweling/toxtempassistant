@@ -62,12 +62,12 @@ def intdivperc(a: float, b: float) -> int:
 
 @lru_cache(maxsize=1)
 def _toxtemp_sections() -> tuple[dict, ...]:
-    """Load ToxTemp sections (questions, sub-questions, guidance) from ToxTemp_v2.json.
+    """Load ToxTemp sections (questions, sub-questions, guidance) from ToxTemp_v1.json.
 
     Cached for the process lifetime; empty when the seed file is missing or invalid.
     """
     try:
-        data = json.loads((settings.BASE_DIR / "ToxTemp_v2.json").read_text())
+        data = json.loads((settings.BASE_DIR / "ToxTemp_v1.json").read_text())
     except (FileNotFoundError, ValueError, OSError):
         return ()
     return tuple(data.get("sections", []))
@@ -75,10 +75,10 @@ def _toxtemp_sections() -> tuple[dict, ...]:
 
 @lru_cache(maxsize=1)
 def _question_guidance() -> dict:
-    """Map section/subsection title -> ToxTemp guidance from the ToxTemp_v2.json seed.
+    """Map section/subsection title -> ToxTemp guidance from the ToxTemp_v1.json seed.
 
     The guidance is the ToxTemp supplementary text (Krebs et al. 2019), stored on
-    each section's and subsection's ``guidance`` key in ToxTemp_v2.json. Cached
+    each section's and subsection's ``guidance`` key in ToxTemp_v1.json. Cached
     for the process lifetime.
     """
     out: dict = {}
@@ -110,9 +110,7 @@ def guidance_paragraphs(title: object) -> list[str]:
     Usage: {% for paragraph in subsection.title|guidance_paragraphs %}
     """
     text = _question_guidance().get((str(title).strip() if title else ""), "")
-    # Newlines mark the paper's paragraphs.
-    lines = text.split("\n")
-    return [p.strip() for line in lines for p in _NE_SPLIT.split(line) if p.strip()]
+    return [p.strip() for p in _NE_SPLIT.split(text) if p.strip()]
 
 
 @register.filter()

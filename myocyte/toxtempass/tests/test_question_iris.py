@@ -115,88 +115,24 @@ def test_a_question_worded_differently_from_the_published_one_gets_no_iri(
     assert questions[q["first"].pk] == f"{SET}/1.2a"
 
 
-def test_release_reads_the_identifiers_a_question_file_carries(settings, tmp_path):
+def test_release_reads_only_a_complete_live_lookup_file(settings, tmp_path):
     settings.BASE_DIR = tmp_path
-    path = tmp_path / "ToxTemp_vtest.json"
+    path = tmp_path / "nanopubs_ToxTemp_vtest.live.json"
     question_iris.release.cache_clear()
-    assert question_iris.release("vtest") is None  # no file
+    assert question_iris.release("vtest") is None
 
-    questions = {
-        "title": "1.2 Abstract",
-        "question": "Write an abstract.",
-        "subquestions": [{"question": "Which target?"}, {"question": "Which readout?"}],
-    }
-    plain = {"sections": [{"title": "1. Overview", "subsections": [questions]}]}
-    path.write_text(json.dumps(plain))
+    unfinished = published()
+    del unfinished["index"]
+    path.write_text(json.dumps(unfinished))
     question_iris.release.cache_clear()
-    assert question_iris.release("vtest") is None  # no identifiers
+    assert question_iris.release("vtest") is None
 
-    carrying = {
-        "question_set_iri": SET,
-        "question_set_release": INDEX,
-        "sections": [
-            {
-                "title": "1. Overview",
-                "iri": f"{SET}/1",
-                "subsections": [
-                    {
-                        **questions,
-                        "iri": f"{SET}/1.2",
-                        "subquestions": [
-                            {"question": "Which target?", "iri": f"{SET}/1.2a"},
-                            {"question": "Which readout?", "iri": f"{SET}/1.2b"},
-                        ],
-                    }
-                ],
-            }
-        ],
-    }
-    path.write_text(json.dumps(carrying))
+    path.write_text(json.dumps(published(**{"1": {"iri": "x", "pending": "trig"}})))
     question_iris.release.cache_clear()
-    assert question_iris.release("vtest") == {
-        "set": {"iri": SET},
-        "index": {"nanopub": INDEX},
-        "1": {"iri": f"{SET}/1", "label": "1. Overview"},
-        "1.2": {
-            "iri": f"{SET}/1.2",
-            "label": "1.2 Abstract",
-            "definition": "Write an abstract.",
-        },
-        "1.2a": {"iri": f"{SET}/1.2a", "definition": "Which target?"},
-        "1.2b": {"iri": f"{SET}/1.2b", "definition": "Which readout?"},
-    }
+    assert question_iris.release("vtest") is None
+
+    path.write_text(json.dumps(published()))
+    question_iris.release.cache_clear()
+    assert question_iris.release("vtest") == published()
     assert question_iris.release(None) is None
     question_iris.release.cache_clear()
-
-
-def test_a_v2_toxtemp_names_every_question_and_a_v1_toxtemp_none(db):
-    """v1 keeps the wording earlier ToxTemps answered."""
-    from toxtempass.tests.fixtures.factories import PersonFactory
-    from toxtempass.views import create_questionset_from_json
-
-    question_iris.release.cache_clear()
-    person = PersonFactory()
-    v1 = generate_json_from_assay(
-        AssayFactory(question_set=create_questionset_from_json("v1", person))
-    )
-    v2 = generate_json_from_assay(
-        AssayFactory(question_set=create_questionset_from_json("v2", person))
-    )
-
-    def every_iri(document):
-        return [section["iri"] for section in document["sections"]] + [
-            question["iri"]
-            for section in document["sections"]
-            for sub in section["subsections"]
-            for question in sub["questions"]
-        ]
-
-    assert set(every_iri(v1)) == {None}
-    assert v1["assay"]["question_set_iri"] is None
-    named = every_iri(v2)
-    assert None not in named and len(named) == len(set(named)) == 11 + 77
-    assert v2["assay"]["question_set_iri"] == f"{question_iris.NAMESPACE}v1"
-    assert v2["assay"]["question_set_release"].startswith("https://w3id.org/np/RA")
-    assert v1["metadata"]["toxtemp_iri"] == v2["metadata"]["toxtemp_iri"] == (
-        "https://w3id.org/np/RABXCF58P5ZJ6B0IBDUXa-32f6n3jDbrs0Z3ZK5hq1w8Y#ToxTemp"
-    )
