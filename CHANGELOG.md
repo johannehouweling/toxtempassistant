@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v4.0.0 (2026-12-20)
+
+### Features
+
+- **mcp**: Authorize ISA creation separately and report per-assay draft access
+  ([`b7f5d80`](https://github.com/johannehouweling/toxtempassistant/commit/b7f5d80e6e239eb569de075498453579e00a2569))
+
+- **mcp**: Include permitted assay siblings in online ISA discovery
+  ([`6097637`](https://github.com/johannehouweling/toxtempassistant/commit/60976379c8d9dad20ecc39343d96b079df1bdf3f))
+
+- **mcp**: Require the versioned personal API contract before dispatch
+  ([`068f36f`](https://github.com/johannehouweling/toxtempassistant/commit/068f36fc84da3699474a669231385c7806de4000))
+
+
 ## v3.72.0 (2026-12-20)
 
 ### Features
