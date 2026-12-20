@@ -75,6 +75,20 @@ def test_duration_options_and_limit_do_not_replace_a_valid_grant_on_error(client
         assert client.get(BASE + "me/", **auth).status_code == 401
 
 
+@pytest.mark.parametrize("mode", ["session", "persistent"])
+def test_storage_hint_only_restricts_duration(client, mode):
+    client.force_login(WorkspaceFactory().owner)
+    url = ACCOUNT + "?storage=" + mode
+    assert client.get(url).url == reverse("overview") + "?mcp=1&storage=" + mode
+    choices = client.get(url, HTTP_ACCEPT="application/json").json()["choices"]
+    assert choices == ([12] if mode == "session" else [12, 24, 72, 168, 336, 744])
+    assert client.post(url, {"action": "issue", "hours": "745"}).status_code == 400
+    if mode == "session":
+        assert client.post(url, {"action": "issue", "hours": "744"}).status_code == 400
+    assert client.post(url, {"action": "issue"}).status_code == 200
+    assert 744 in client.get(ACCOUNT, HTTP_ACCEPT="application/json").json()["choices"]
+
+
 def test_personal_checkout_and_revoke(client):
     workspace = WorkspaceFactory()
     user = workspace.owner
@@ -97,8 +111,11 @@ def test_personal_checkout_and_revoke(client):
     client.force_login(user)
     assert client.get(me).status_code == 401
     assert client.get(me, HTTP_AUTHORIZATION="Bearer ttw_example").status_code == 401
-    client.post(ACCOUNT, {"action": "revoke"})
+    revoked = client.post(ACCOUNT, {"action": "revoke"})
+    assert not revoked.json()["active"] and "grant" not in revoked.json()
     assert client.get(me, **auth).status_code == 401
+    assert client.get(BASE + "assays/", **auth).status_code == 401
+    assert client.post(BASE + f"assays/{assay.pk}/sync/", **auth).status_code == 401
 
 
 def test_sync_requires_write_and_never_accepts_or_overwrites(client):

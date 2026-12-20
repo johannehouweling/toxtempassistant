@@ -33,7 +33,11 @@ Apply migration `0053_personal_mcp_grant` before using the preview. Sign in with
 ORCID or password, confirm your email and open Account → Local MCP access
 (`/account/mcp/`). The default grant is read-only. Each new one replaces the
 previous grant and expires after 12 hours by default (up to 31 days, not renewed
-by use). Revoke it in the same dialog. Only enter
+by use). **Revoke MCP access on all devices** invalidates that grant for the next
+API request, without removing downloaded copies. A desktop link with
+`?storage=session` limits issuance in that dialog to 12 hours. `persistent` and
+direct visits retain the full selector. These are UI hints, never proof of
+device capability or authorization. Only enter
 the grant in the local connection tab or terminal, never in chat or config.
 
 ## Server contract

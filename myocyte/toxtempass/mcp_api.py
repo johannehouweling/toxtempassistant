@@ -38,8 +38,16 @@ def eligible(user: Person) -> bool:
 @require_http_methods(["GET", "POST"])
 def account(request: HttpRequest) -> HttpResponse:
     """Use the normal browser login and CSRF protection to manage one grant."""
+    # An optional desktop hint can narrow the available durations, never extend them.
+    storage = request.GET.get("storage")
     if request.method == "GET" and request.headers.get("Accept") != "application/json":
-        return redirect(reverse("overview") + "?mcp=1")
+        query = {"mcp": "1"}
+        if storage in ("session", "persistent"):
+            query["storage"] = storage
+        return redirect(reverse("overview", query=query))
+    choices = (
+        (config._mcp_grant_hours,) if storage == "session" else config._mcp_grant_choices
+    )
     current = PersonalMcpGrant.objects.filter(user=request.user)
     grant = None
     if request.method == "POST":
@@ -48,7 +56,7 @@ def account(request: HttpRequest) -> HttpResponse:
             current.delete()
         elif action == "issue" and eligible(request.user):
             duration = request.POST.get("hours", str(config._mcp_grant_hours))
-            if duration not in {str(hours) for hours in config._mcp_grant_choices}:
+            if duration not in {str(hours) for hours in choices}:
                 return JsonResponse({"error": "Invalid grant duration"}, status=400)
             grant = "tta_mcp_" + secrets.token_urlsafe(32)
             PersonalMcpGrant.objects.update_or_create(
@@ -67,7 +75,7 @@ def account(request: HttpRequest) -> HttpResponse:
         "allow_drafts": bool(active and active.allow_drafts),
         "expires_at": active.expires_at.isoformat() if active else None,
         "hours": config._mcp_grant_hours,
-        "choices": config._mcp_grant_choices,
+        "choices": choices,
         "eligible": eligible(request.user),
     }
     if grant:
