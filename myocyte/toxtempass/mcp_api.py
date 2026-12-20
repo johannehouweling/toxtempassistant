@@ -4,10 +4,11 @@ import json
 import secrets
 from datetime import timedelta
 from functools import wraps
+from typing import Literal
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import OuterRef, Q, QuerySet, Subquery
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -20,7 +21,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import config
 from .api import hash_token
-from .models import Answer, Assay, LLMStatus, Person, PersonalMcpGrant, Question
+from .forms import AssayForm, InvestigationForm, StudyForm
+from .models import (
+    Answer,
+    Assay,
+    Investigation,
+    LLMStatus,
+    Person,
+    PersonalMcpGrant,
+    Question,
+    QuestionSet,
+    Study,
+)
 
 
 def eligible(user: Person) -> bool:
@@ -64,6 +76,7 @@ def account(request: HttpRequest) -> HttpResponse:
                 defaults={
                     "digest": hash_token(grant),
                     "expires_at": timezone.now() + timedelta(hours=int(duration)),
+                    "allow_creation": request.POST.get("create") == "yes",
                     "allow_drafts": request.POST.get("scope") == "draft",
                 },
             )
@@ -72,6 +85,7 @@ def account(request: HttpRequest) -> HttpResponse:
     active = current.filter(expires_at__gt=timezone.now()).first()
     data = {
         "active": active is not None,
+        "allow_creation": bool(active and active.allow_creation),
         "allow_drafts": bool(active and active.allow_drafts),
         "expires_at": active.expires_at.isoformat() if active else None,
         "hours": config._mcp_grant_hours,
@@ -119,6 +133,8 @@ def me(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
         {
             "id": grant.user_id,
             "drafts": grant.allow_drafts,
+            "isa": True,
+            "create": grant.allow_creation,
             "expires_at": grant.expires_at.isoformat(),
             "workspaces": [
                 {"id": m.workspace_id, "name": m.workspace.name, "role": m.role}
@@ -226,7 +242,17 @@ def checkout(
     assay = Assay.objects.filter(pk=assay_id, question_set__isnull=False).first()
     if not assay or not assay.is_accessible_by(grant.user):
         return JsonResponse({"error": "Not found"}, status=404)
-    return JsonResponse(snapshot(assay))
+    data = snapshot(assay)
+    data["can_draft"] = (
+        grant.allow_drafts
+        and not (
+            assay.demo_lock
+            or assay.demo_template
+            or assay.status in (LLMStatus.BUSY, LLMStatus.SCHEDULED)
+        )
+        and assay.is_accessible_by(grant.user, "change")
+    )
+    return JsonResponse(data)
 
 
 class Proposal(BaseModel):
@@ -316,3 +342,112 @@ def sync(request: HttpRequest, grant: PersonalMcpGrant, assay_id: int) -> JsonRe
         answer.save()
         revisions[key] = answer.history.first().history_id
     return JsonResponse({"revisions": revisions})
+
+
+class Creation(BaseModel):
+    """No client-controlled owner, permissions, accepted answers or publication state."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    level: Literal["investigation", "study", "assay"]
+    title: str = Field(min_length=1, max_length=255)
+    description: str = Field(default="", max_length=10000)
+    parent_id: int | None = Field(default=None, gt=0)
+    question_set_id: int | None = Field(default=None, gt=0)
+
+
+def questionnaires() -> QuerySet[QuestionSet]:
+    """Offer only visible questionnaires containing questions."""
+    return QuestionSet.objects.filter(
+        is_visible=True,
+        pk__in=Question.objects.values("subsection__section__question_set_id"),
+    )
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+@personal
+@transaction.atomic
+def isa(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
+    """List eligible parents or create one record under a freshly checked parent."""
+    user = grant.user
+    investigations = StudyForm(user=user).fields["investigation"].queryset
+    studies = AssayForm(user=user).fields["study"].queryset
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "investigations": [
+                    {
+                        "id": i.pk,
+                        "title": i.title,
+                        "can_create": grant.allow_creation
+                        and i.is_accessible_by(user, "change"),
+                    }
+                    for i in investigations
+                    if i.is_accessible_by(user)
+                ],
+                "studies": [
+                    {
+                        "id": s.pk,
+                        "title": s.title,
+                        "investigation_id": s.investigation_id,
+                        "can_create": grant.allow_creation
+                        and s.is_accessible_by(user, "change"),
+                    }
+                    for s in studies.select_related("investigation")
+                    if s.is_accessible_by(user)
+                ],
+                "questionnaires": [
+                    {"id": q.pk, "title": q.display()} for q in questionnaires()
+                ],
+            }
+        )
+    if not grant.allow_creation:
+        return JsonResponse({"error": "Creation grant required"}, status=403)
+    try:
+        data = Creation.model_validate_json(request.body)
+    except ValidationError:
+        return JsonResponse({"error": "Invalid creation request"}, status=400)
+    if (data.level == "investigation") != (data.parent_id is None) or (
+        data.level == "assay"
+    ) != (data.question_set_id is not None):
+        return JsonResponse({"error": "Invalid ISA fields"}, status=400)
+    fields = {"title": data.title, "description": data.description}
+    if data.level == "investigation":
+        Person.objects.select_for_update().get(pk=user.pk)
+        form = InvestigationForm(fields, user=user)
+        form.instance.owner = user
+        siblings = Investigation.objects.filter(owner=user)
+    else:
+        assay = data.level == "assay"
+        allowed = studies if assay else investigations
+        model = Study if assay else Investigation
+        parent = (
+            model.objects.select_for_update()
+            .filter(pk=data.parent_id, pk__in=allowed.values("pk"))
+            .first()
+        )
+        if (
+            not parent
+            or not parent.is_accessible_by(user)
+            or not parent.is_accessible_by(user, "change")
+        ):
+            return JsonResponse({"error": "Cannot create under this parent"}, status=403)
+        if assay:
+            questionnaire = questionnaires().filter(pk=data.question_set_id).first()
+            if not questionnaire:
+                return JsonResponse({"error": "Unavailable questionnaire"}, status=400)
+            form = AssayForm({**fields, "study": parent.pk}, user=user)
+            form.instance.question_set = questionnaire
+            siblings = Assay.objects.filter(study=parent)
+        else:
+            form = StudyForm({**fields, "investigation": parent.pk}, user=user)
+            siblings = Study.objects.filter(investigation=parent)
+        form.instance.created_by = user
+    if not form.is_valid():
+        return JsonResponse({"error": "Check title, parent and description"}, status=400)
+    if siblings.filter(title__iexact=form.cleaned_data["title"]).exists():
+        return JsonResponse({"error": "Title already used under this parent"}, status=409)
+    obj = form.save()
+    return JsonResponse(
+        {"level": data.level, "id": obj.pk, "title": obj.title}, status=201
+    )

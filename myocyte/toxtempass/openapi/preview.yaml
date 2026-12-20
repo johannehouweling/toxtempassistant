@@ -113,6 +113,50 @@ paths:
                 required: [revisions]
                 properties:
                   revisions: {type: object, additionalProperties: {type: integer}}
+  /api/preview/mcp/isa/:
+    get:
+      summary: Eligible creation parents and visible non-empty questionnaires
+      security: [{personalMcp: []}]
+      responses:
+        '401': {$ref: '#/components/responses/McpError'}
+        '200':
+          description: Parent choices with current grant and object permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [investigations, studies, questionnaires]
+                properties:
+                  investigations: {type: array, items: {type: object, required: [id, title, can_create]}}
+                  studies: {type: array, items: {type: object, required: [id, title, investigation_id, can_create]}}
+                  questionnaires: {type: array, items: {type: object, required: [id, title]}}
+    post:
+      summary: Create one record with a separate personal creation grant
+      security: [{personalMcp: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [level, title]
+              properties:
+                level: {type: string, enum: [investigation, study, assay]}
+                title: {type: string, minLength: 1, maxLength: 255}
+                parent_id: {type: integer, minimum: 1, description: Required for study and assay}
+                question_set_id: {type: integer, minimum: 1, description: Required for assay only}
+                description: {type: string, maxLength: 10000, description: Required for assay}
+      responses:
+        '201':
+          description: Created record
+          content:
+            application/json:
+              schema: {type: object, required: [level, id, title]}
+        '400': {$ref: '#/components/responses/McpError'}
+        '401': {$ref: '#/components/responses/McpError'}
+        '403': {$ref: '#/components/responses/McpError'}
+        '409': {$ref: '#/components/responses/McpError'}
   /api/preview/mcp/me/:
     get:
       summary: Personal account and workspace memberships
@@ -130,6 +174,8 @@ paths:
                 properties:
                   id: {type: integer}
                   drafts: {type: boolean}
+                  create: {type: boolean}
+                  isa: {type: boolean}
                   expires_at: {type: string, format: date-time}
                   workspaces:
                     type: array
@@ -184,6 +230,7 @@ paths:
                   title: {type: string}
                   review: {type: string}
                   template: {type: string}
+                  can_draft: {type: boolean}
                   questions: {type: array, items: {type: object, required: [id, text, section, heading]}}
                   answers: {type: object, additionalProperties: {type: object, required: [text, accepted, revision, abstained, linked]}}
   /api/preview/:

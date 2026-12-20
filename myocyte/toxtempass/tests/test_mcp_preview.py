@@ -173,3 +173,57 @@ def test_shared_assay_membership_is_rechecked(client):
     member.delete()
     assert client.get(detail, **auth).status_code == 404
     assert client.post(detail + "sync/", {}, **auth).status_code == 404
+
+
+def test_online_authoring_requires_separate_grant_and_parent_change(client):
+    from guardian.shortcuts import assign_perm, remove_perm
+
+    from toxtempass.models import Assay, Investigation
+
+    user = WorkspaceFactory().owner
+    other = WorkspaceFactory().owner
+    qs = QuestionFactory(
+        subsection__section__question_set__label="authoring"
+    ).subsection.section.question_set
+    auth = grant(client, user, write=True)
+
+    def create(**body):
+        return client.post(BASE + "isa/", body, content_type="application/json", **auth)
+
+    assert create(level="investigation", title="Project").status_code == 403
+    client.force_login(user)
+    issued = client.post(
+        ACCOUNT, {"action": "issue", "scope": "draft", "create": "yes"}
+    ).json()
+    auth = {"HTTP_AUTHORIZATION": "Bearer " + issued["grant"]}
+    client.logout()
+    assert client.get(BASE + "me/", **auth).json()["create"]
+    inv = create(level="investigation", title="Project").json()["id"]
+    parent = Investigation.objects.get(pk=inv)
+    assert parent.owner == user
+    study = create(level="study", parent_id=inv, title="Pilot").json()["id"]
+    data = {
+        "level": "assay",
+        "parent_id": study,
+        "title": "Example",
+        "description": "Synthetic example",
+        "question_set_id": qs.pk,
+    }
+    assert create(**data, accepted=True).status_code == 400
+    created = create(**data)
+    assert created.status_code == 201
+    assay = Assay.objects.get(pk=created.json()["id"])
+    assert assay.created_by == user and assay.question_set == qs
+    assert client.get(BASE + f"assays/{assay.pk}/", **auth).json()["can_draft"]
+    tree = client.get(BASE + "isa/", **auth).json()
+    assert any(s["id"] == study and s["can_create"] for s in tree["studies"])
+    assert create(**data).status_code == 409
+    remove_perm("change_investigation", user, parent)
+    assert create(**{**data, "title": "Denied"}).status_code == 403
+    foreign = Investigation.objects.create(owner=other, title="Private")
+    assert create(level="study", parent_id=foreign.pk, title="Denied").status_code == 403
+    assign_perm("view_investigation", user, foreign)
+    assert (
+        create(level="study", parent_id=foreign.pk, title="Still denied").status_code
+        == 403
+    )

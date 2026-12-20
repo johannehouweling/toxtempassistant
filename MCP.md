@@ -52,3 +52,7 @@ the entire batch. Web review remains authoritative for server acceptance.
 
 Run the Django preview and API contract tests with the normal web test settings.
 The desktop project tests the same boundary through a mock HTTP transport.
+
+## Desktop authoring
+
+Apply `0054_mcp_creation` before updating the API. Existing grants do not gain creation. `me/` reports `isa`, `create` and `drafts` separately. `GET isa/` lists eligible parents and visible questionnaires. `POST isa/` requires explicit creation access, the website form and view/change access on the selected parent. Use the returned numeric IDs, including the questionnaire ID for assays. Duplicate sibling titles return 409. Checkout `can_draft` is advisory; `sync/` rechecks every submission. The independent desktop client previews writes for human confirmation. Keep grants private: the API enforces grant and object permissions, not a browser click.

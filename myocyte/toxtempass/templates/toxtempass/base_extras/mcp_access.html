@@ -28,6 +28,10 @@
           <p class="small fg-secondary mb-0" id="mcpDraftHelp">Only for assays you can edit. Accepted answers stay protected.</p>
         </div>
       </div>
+      <div class="d-flex align-items-start gap-3 mt-3">
+        <div class="switch"><input type="checkbox" role="switch" switch id="mcpAllowCreation"></div>
+        <label for="mcpAllowCreation">Also allow creating investigations, studies and assays where permitted</label>
+      </div>
       <div class="mt-5">
         <div id="mcpDuration">
           <label class="fw-semibold mb-2" for="mcpLifetime">How long should access last?</label>
@@ -68,7 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
     el('Grant').value = '';
     el('Copied').textContent = '';
     el('Notice').textContent = '';
-    el('AllowDrafts').checked = false;
+    el('AllowCreation').checked = el('AllowDrafts').checked = false;
     for (const name of ['Error', 'Active', 'Options', 'Issued', 'Issue', 'Revoke']) el(name).hidden = true;
     el('Loading').hidden = false;
     el('Close').textContent = 'Close';
@@ -80,10 +84,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (action) {
       options.method = 'POST';
       options.headers['X-CSRFToken'] = csrftoken;
-      options.body = new URLSearchParams({action, hours: el('Lifetime').value, scope: el('AllowDrafts').checked ? 'draft' : 'read'});
+      options.body = new URLSearchParams({action, create: el('AllowCreation').checked ? 'yes' : 'no', hours: el('Lifetime').value, scope: el('AllowDrafts').checked ? 'draft' : 'read'});
     }
     el('Error').hidden = true;
-    el('Lifetime').disabled = el('Issue').disabled = el('Revoke').disabled = el('AllowDrafts').disabled = true;
+    el('Lifetime').disabled = el('Issue').disabled = el('Revoke').disabled = el('AllowCreation').disabled = el('AllowDrafts').disabled = true;
     try {
       const response = await fetch(endpoint, options);
       if (!response.ok) throw new Error();
@@ -93,7 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
       el('Loading').hidden = true;
       el('Active').hidden = el('Revoke').hidden = el('Replace').hidden = !data.active;
       if (data.active) {
-        el('Scope').textContent = data.allow_drafts ? 'Read and save drafts' : 'Read only';
+        el('Scope').textContent = 'Read' + (data.allow_drafts ? ', save drafts' : '') + (data.allow_creation ? ', create records' : '');
         el('Expiration').dateTime = data.expires_at;
         el('Expiration').textContent = new Date(data.expires_at).toLocaleString(undefined, {
           dateStyle: 'medium', timeStyle: 'short'
@@ -109,7 +113,7 @@ document.addEventListener('DOMContentLoaded', () => {
       el('Hours').textContent = data.hours;
       el('Issue').textContent = data.active ? 'Replace grant' : 'Create grant';
       el('Options').hidden = el('Issue').hidden = !data.eligible || Boolean(data.grant);
-      el('Issue').disabled = el('Revoke').disabled = el('AllowDrafts').disabled = false;
+      el('Issue').disabled = el('Revoke').disabled = el('AllowCreation').disabled = el('AllowDrafts').disabled = false;
       if (data.grant) {
         el('Grant').value = data.grant;
         el('Issued').hidden = false;

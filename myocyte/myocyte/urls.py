@@ -305,6 +305,7 @@ urlpatterns += [
     # the frozen version will live under api/v1/ (see toxtempass/api.py).
     path("account/mcp/", mcp_api.account, name="mcp_account"),
     path("api/preview/mcp/me/", mcp_api.me, name="mcp_me"),
+    path("api/preview/mcp/isa/", mcp_api.isa, name="mcp_isa"),
     path("api/preview/mcp/assays/", mcp_api.assays, name="mcp_assays"),
     path("api/preview/mcp/assays/<int:assay_id>/", mcp_api.checkout, name="mcp_checkout"),
     path("api/preview/mcp/assays/<int:assay_id>/sync/", mcp_api.sync, name="mcp_sync"),

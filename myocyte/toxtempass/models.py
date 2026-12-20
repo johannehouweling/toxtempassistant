@@ -1194,6 +1194,7 @@ class PersonalMcpGrant(models.Model):
     digest = models.CharField(max_length=64, unique=True)
     expires_at = models.DateTimeField()
     allow_drafts = models.BooleanField(default=False)
+    allow_creation = models.BooleanField(default=False)
 
 
 class WorkspaceApiToken(models.Model):
