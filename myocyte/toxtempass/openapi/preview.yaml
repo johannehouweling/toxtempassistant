@@ -75,6 +75,7 @@ paths:
       summary: Atomically save answer-only drafts; never accept or attach documents
       security: [{personalMcp: []}]
       parameters:
+        - {$ref: '#/components/parameters/McpVersion'}
         - {name: assay_id, in: path, required: true, schema: {type: integer}}
       requestBody:
         required: true
@@ -99,6 +100,7 @@ paths:
                       text: {type: string, maxLength: 50000}
                       abstained: {type: boolean}
       responses:
+        '412': {$ref: '#/components/responses/McpMismatch'}
         "400": {$ref: '#/components/responses/McpError'}
         "401": {$ref: '#/components/responses/McpError'}
         "403": {$ref: '#/components/responses/McpError'}
@@ -117,7 +119,10 @@ paths:
     get:
       summary: Eligible creation parents and visible non-empty questionnaires
       security: [{personalMcp: []}]
+      parameters:
+        - {$ref: '#/components/parameters/McpVersion'}
       responses:
+        '412': {$ref: '#/components/responses/McpMismatch'}
         '401': {$ref: '#/components/responses/McpError'}
         '200':
           description: Parent choices with current grant and object permissions
@@ -125,7 +130,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [investigations, studies, questionnaires]
+                required: [investigations, studies, assays, questionnaires]
                 properties:
                   investigations: {type: array, items: {type: object, required: [id, title, can_create]}}
                   studies: {type: array, items: {type: object, required: [id, title, investigation_id, can_create]}}
@@ -134,6 +139,8 @@ paths:
     post:
       summary: Create one record with a separate personal creation grant
       security: [{personalMcp: []}]
+      parameters:
+        - {$ref: '#/components/parameters/McpVersion'}
       requestBody:
         required: true
         content:
@@ -149,6 +156,7 @@ paths:
                 question_set_id: {type: integer, minimum: 1, description: Required for assay only}
                 description: {type: string, maxLength: 10000, description: Required for assay}
       responses:
+        '412': {$ref: '#/components/responses/McpMismatch'}
         '201':
           description: Created record
           content:
@@ -162,7 +170,10 @@ paths:
     get:
       summary: Personal account and workspace memberships
       security: [{personalMcp: []}]
+      parameters:
+        - {$ref: '#/components/parameters/McpVersion'}
       responses:
+        '412': {$ref: '#/components/responses/McpMismatch'}
         "401": {$ref: '#/components/responses/McpError'}
         "200":
           description: Researcher identity and permitted operations
@@ -170,13 +181,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, drafts, workspaces]
+                required: [id, api_version, permissions, expires_at, workspaces]
                 additionalProperties: false
                 properties:
                   id: {type: integer}
-                  drafts: {type: boolean}
-                  create: {type: boolean}
-                  isa: {type: boolean}
+                  api_version: {type: integer, const: 1}
+                  permissions:
+                    type: object
+                    required: [read, create, drafts]
+                    properties:
+                      read: {type: boolean, const: true}
+                      create: {type: boolean}
+                      drafts: {type: boolean}
                   expires_at: {type: string, format: date-time}
                   workspaces:
                     type: array
@@ -191,7 +207,10 @@ paths:
     get:
       summary: Accessible assays with questionnaires
       security: [{personalMcp: []}]
+      parameters:
+        - {$ref: '#/components/parameters/McpVersion'}
       responses:
+        '412': {$ref: '#/components/responses/McpMismatch'}
         "401": {$ref: '#/components/responses/McpError'}
         "200":
           description: Available records
@@ -214,8 +233,10 @@ paths:
       summary: Check out a questionnaire and answer revisions without source files
       security: [{personalMcp: []}]
       parameters:
+        - {$ref: '#/components/parameters/McpVersion'}
         - {name: assay_id, in: path, required: true, schema: {type: integer}}
       responses:
+        '412': {$ref: '#/components/responses/McpMismatch'}
         "401": {$ref: '#/components/responses/McpError'}
         "404": {$ref: '#/components/responses/McpError'}
         "200":
@@ -224,7 +245,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, title, questions, answers, review, template]
+                required: [id, title, questions, answers, review, template, can_draft]
                 additionalProperties: false
                 properties:
                   id: {type: integer}
@@ -442,6 +463,11 @@ components:
       description: Which API produced the response, e.g. `preview`.
       schema: {type: string}
   parameters:
+    McpVersion:
+      name: X-TTA-MCP-Version
+      in: header
+      required: true
+      schema: {type: string, enum: ['1']}
     VersionId:
       name: version_id
       in: path
@@ -461,6 +487,11 @@ components:
       description: Id of a ToxTemp, as listed by `GET /api/preview/assays/`.
       schema: {type: integer}
   responses:
+    McpMismatch:
+      description: Missing or incompatible desktop API contract. Update the older component before retrying.
+      content:
+        application/json:
+          schema: {type: object, required: [error, api_version], properties: {error: {type: string}, api_version: {type: integer}}}
     McpError:
       description: Personal access or draft operation refused
       content:

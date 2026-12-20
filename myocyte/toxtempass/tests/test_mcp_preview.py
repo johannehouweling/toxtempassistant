@@ -29,7 +29,7 @@ def grant(client, person, write=False):
     )
     token = response.json()["grant"]
     client.logout()
-    return {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+    return {"HTTP_X_TTA_MCP_VERSION": "1", "HTTP_AUTHORIZATION": f"Bearer {token}"}
 
 
 def test_mcp_deep_link_and_twelve_hour_grant(client):
@@ -49,7 +49,10 @@ def test_mcp_deep_link_and_twelve_hour_grant(client):
     state = client.get(ACCOUNT, HTTP_ACCEPT="application/json")
     assert "grant" not in state.json() and state.json()["active"]
     assert "no-store" in state["Cache-Control"]
-    auth = {"HTTP_AUTHORIZATION": "Bearer " + issued.json()["grant"]}
+    auth = {
+        "HTTP_X_TTA_MCP_VERSION": "1",
+        "HTTP_AUTHORIZATION": "Bearer " + issued.json()["grant"],
+    }
     with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(hours=11)):
         assert client.get(BASE + "me/", **auth).status_code == 200
     with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(hours=12)):
@@ -66,7 +69,10 @@ def test_duration_options_and_limit_do_not_replace_a_valid_grant_on_error(client
         assert (
             client.post(ACCOUNT, {"action": "issue", "hours": hours}).status_code == 400
         )
-    auth = {"HTTP_AUTHORIZATION": "Bearer " + issued["grant"]}
+    auth = {
+        "HTTP_X_TTA_MCP_VERSION": "1",
+        "HTTP_AUTHORIZATION": "Bearer " + issued["grant"],
+    }
     with patch("toxtempass.mcp_api.timezone.now", return_value=now + timedelta(days=30)):
         assert (
             client.get(BASE + "me/", **auth).json()["expires_at"] == issued["expires_at"]
@@ -195,9 +201,12 @@ def test_online_authoring_requires_separate_grant_and_parent_change(client):
     issued = client.post(
         ACCOUNT, {"action": "issue", "scope": "draft", "create": "yes"}
     ).json()
-    auth = {"HTTP_AUTHORIZATION": "Bearer " + issued["grant"]}
+    auth = {
+        "HTTP_X_TTA_MCP_VERSION": "1",
+        "HTTP_AUTHORIZATION": "Bearer " + issued["grant"],
+    }
     client.logout()
-    assert client.get(BASE + "me/", **auth).json()["create"]
+    assert client.get(BASE + "me/", **auth).json()["permissions"]["create"]
     inv = create(level="investigation", title="Project").json()["id"]
     parent = Investigation.objects.get(pk=inv)
     assert parent.owner == user
@@ -232,3 +241,24 @@ def test_online_authoring_requires_separate_grant_and_parent_change(client):
         create(level="study", parent_id=foreign.pk, title="Still denied").status_code
         == 403
     )
+
+
+def test_contract_required_for_reads_and_writes(client):
+    auth = grant(client, WorkspaceFactory().owner, write=True)
+    for version in (None, "0", "2"):
+        headers = {"HTTP_AUTHORIZATION": auth["HTTP_AUTHORIZATION"]}
+        if version is not None:
+            headers["HTTP_X_TTA_MCP_VERSION"] = version
+        for response in (
+            client.get(BASE + "me/", **headers),
+            client.post(BASE + "isa/", **headers),
+            client.post(BASE + "assays/1/sync/", **headers),
+        ):
+            assert response.status_code == 412
+            assert response.json()["api_version"] == 1
+    me = client.get(BASE + "me/", **{**auth, "HTTP_X_TTA_MCP_VERSION": "1"}).json()
+    assert me["api_version"] == 1 and me["permissions"] == {
+        "read": True,
+        "drafts": True,
+        "create": False,
+    }

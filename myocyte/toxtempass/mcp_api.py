@@ -34,6 +34,8 @@ from .models import (
     Study,
 )
 
+MCP_API_VERSION = 1
+
 
 def eligible(user: Person) -> bool:
     """Honor account suspension, email confirmation and the beta wait list."""
@@ -120,6 +122,11 @@ def personal(view):  # noqa: ANN001, ANN201
                 status=401,
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        if request.headers.get("X-TTA-MCP-Version") != str(MCP_API_VERSION):
+            return JsonResponse(
+                {"error": "incompatible_api_version", "api_version": MCP_API_VERSION},
+                status=412,
+            )
         return view(request, grant, **kwargs)
 
     return wrapped
@@ -132,9 +139,12 @@ def me(request: HttpRequest, grant: PersonalMcpGrant) -> JsonResponse:
     return JsonResponse(
         {
             "id": grant.user_id,
-            "drafts": grant.allow_drafts,
-            "isa": True,
-            "create": grant.allow_creation,
+            "api_version": MCP_API_VERSION,
+            "permissions": {
+                "read": True,
+                "drafts": grant.allow_drafts,
+                "create": grant.allow_creation,
+            },
             "expires_at": grant.expires_at.isoformat(),
             "workspaces": [
                 {"id": m.workspace_id, "name": m.workspace.name, "role": m.role}
