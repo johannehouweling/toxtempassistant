@@ -2,6 +2,28 @@
 
 <!-- version list -->
 
+## v4.1.0 (2026-12-20)
+
+### Documentation
+
+- Hand off security auditing and post-deletion identity retention plan
+  ([`9cb2c5f`](https://github.com/johannehouweling/toxtempassistant/commit/9cb2c5f07d68ba8fd2ace3cbe88b26d8a8968060))
+
+### Features
+
+- **account**: Show active MCP grants below Link ORCID
+  ([`2795e75`](https://github.com/johannehouweling/toxtempassistant/commit/2795e75868ab0b7bad185e224f250040b7f0e49f))
+
+- **mcp**: Create an ISA hierarchy atomically in one authorized request
+  ([`13a3c1b`](https://github.com/johannehouweling/toxtempassistant/commit/13a3c1b76deb9b88472e569917f3eef1471ee15a))
+
+- **mcp**: Enforce configurable per-user rolling hourly ISA creation limits
+  ([`d91432d`](https://github.com/johannehouweling/toxtempassistant/commit/d91432d956f7b27d3cd90edf93900246e190fea0))
+
+- **mcp**: Provide grant holder email for write approvals only
+  ([`bab4299`](https://github.com/johannehouweling/toxtempassistant/commit/bab429941dcf005faa1ebf1d1c2ddd1d1b890d1c))
+
+
 ## v4.0.0 (2026-12-20)
 
 ### Features
