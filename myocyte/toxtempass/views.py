@@ -2258,8 +2258,15 @@ def new_form_view(request: HttpRequest) -> HttpResponse | JsonResponse:
             assay = form.cleaned_data["assay"]
             extract_images = form.cleaned_data.get("extract_images", False)
             overwrite = form.cleaned_data.get("overwrite", False)
-            qs = form.cleaned_data["question_set"]
-            assay.question_set = qs
+            # A ToxTemp keeps its question set; one without takes the set its answers
+            # belong to, or else the one offered.
+            if assay.question_set_id is None:
+                assay.question_set_id = (
+                    assay.answers.values_list(
+                        "question__subsection__section__question_set_id", flat=True
+                    ).first()
+                    or form.cleaned_data["question_set"].pk
+                )
             assay.save()
             # Security check: does the user still have view-permission on this Assay?
             if not assay.is_accessible_by(request.user, perm_prefix="view"):
