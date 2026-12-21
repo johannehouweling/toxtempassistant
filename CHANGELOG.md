@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.3.0 (2026-12-21)
+
+### Features
+
+- **questions**: Question set v2 with the published identifiers
+  ([`edcd2bc`](https://github.com/johannehouweling/toxtempassistant/commit/edcd2bc34cd425d20e7c2239e912e3496b1905bb))
+
+
 ## v4.2.1 (2026-12-21)
 
 ### Bug Fixes
