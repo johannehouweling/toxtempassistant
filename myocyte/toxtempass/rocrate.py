@@ -11,7 +11,7 @@ in the tests with the official validator (rocrate-validator).
 
 Provenance is PROV-O. Every answer ``prov:wasGeneratedBy`` the authors' acceptance
 (an activity associated with the authors as a group: the app does not say which
-author accepted which answer). An answer a model drafted also ``prov:wasDerivedFrom``
+author accepted which answer). An answer a run here drafted also ``prov:wasDerivedFrom``
 the documents its run had and ``prov:wasInfluencedBy`` the generation, which
 ``prov:used`` them; the acceptance ``prov:wasInformedBy`` the generation. The documents
 are referenced, never included (consent covers storage with us only): by name, and
@@ -148,7 +148,7 @@ def build_crate(
 
     # The questionnaire: accepted answers only.
     questions = []
-    generated = []  # accepted answers a model wrote first
+    generated = []  # accepted answers a drafting run here wrote first
     sources: dict[str, ContextEntity] = {}
     for question, name in _accepted(document):
         answer = crate.add(ContextEntity(
@@ -170,9 +170,14 @@ def build_crate(
                 "acceptedAnswer": answer,
             },
         )))
-        # Only a drafting run sets llm_abstained; an answer typed by hand leaves it
-        # None and is not claimed as generated.
-        if question["answer"]["llm_abstained"] is None:
+        # A drafting run here stores the documents it had with the answer.
+        # llm_abstained alone does not tell: a draft synced through MCP sets it too.
+        # ponytail: a run that could read no document stores none and is not claimed;
+        # telling it from an MCP draft needs a marker of its own on the answer.
+        if (
+            question["answer"]["llm_abstained"] is None
+            or not question["answer"]["source_documents"]
+        ):
             continue
         generated.append(answer)
         used = []
