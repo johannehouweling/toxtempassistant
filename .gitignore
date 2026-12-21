@@ -80,6 +80,8 @@ myocyte/toxtempass/evaluation/gold_standard/output/**
 !myocyte/toxtempass/evaluation/gold_standard/output/.gitkeep
 
 # Nanopublications published to the TEST network: a throwaway record. The live
-# lookup file (nanopubs_ToxTemp_<label>.live.json) is the permanent record and
-# is committed.
-myocyte/nanopubs_ToxTemp_*.test.json
+# record (ToxTemp_<label>.nanopubs.json) is permanent and committed.
+myocyte/ToxTemp_*.nanopubs.test.json
+# the publish command's draft and lock files
+myocyte/.ToxTemp_*.nanopubs*.draft
+myocyte/.ToxTemp_*.nanopubs*.lock

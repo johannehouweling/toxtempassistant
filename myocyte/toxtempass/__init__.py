@@ -342,6 +342,10 @@ class Config:
     )
     git_hash = os.getenv("GIT_HASH", "")
     reference_toxtemp = "https://doi.org/10.14573/altex.1909271"
+    # ToxTemp as a FAIR-enabling resource: its FIP Wizard record's permanent IRI.
+    toxtemp_iri = (
+        "https://w3id.org/np/RABXCF58P5ZJ6B0IBDUXa-32f6n3jDbrs0Z3ZK5hq1w8Y#ToxTemp"
+    )
     max_size_mb = 30
     single_answer_timeout = 60  # seconds
     max_workers_threading = 4

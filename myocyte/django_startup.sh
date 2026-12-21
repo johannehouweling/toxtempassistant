@@ -23,6 +23,12 @@ fi
 echo "<<< Migrated."
 sleep 0.1
 
+# New ToxTemps get v2, which carries the published IRIs; existing ones keep v1.
+echo ">>> Loading question set v2 if it is not there yet"
+python3 manage.py init_db --label v2 --if-missing --current \
+  --display-name "2019 v2" || echo "!!! Could not load question set v2"
+sleep 0.1
+
 # Stop doing this for a while: it removes the signed-in sessions of existing users.
 #echo ">>> Clearing the caches"
 #python3.manage.py clear_cache

@@ -7,8 +7,8 @@ never changes, so within it the number is a stable identifier; a change makes a
 new version, with new IRIs.
 
 ``manage.py publish_question_nanopubs`` publishes them and records what it
-published in ``nanopubs_ToxTemp_<label>.live.json``. This module reads that file
-to tell the export which IRIs exist and in what wording they were published.
+published in ``ToxTemp_<label>.nanopubs.json``; this module reads them from
+``ToxTemp_<label>.json``.
 """
 
 import json
@@ -43,26 +43,51 @@ def subquestion_key(question_key: str, position: int) -> str:
 
 
 def lookup_path(label: str, network: str) -> Path:
-    """Return where the publish command records a question set's nanopublications."""
-    return settings.BASE_DIR / f"nanopubs_ToxTemp_{label}.{network}.json"
+    """Return the publish command's record of what ToxTemp_<label>.json published."""
+    network = "" if network == "live" else f".{network}"
+    return settings.BASE_DIR / f"ToxTemp_{label}.nanopubs{network}.json"
 
 
 @lru_cache(maxsize=16)
 def release(label: str | None) -> dict | None:
-    """Return what the live network holds for this question set, or None.
+    """Return the published IRIs a question set's file carries, or None.
 
-    Also None while a publishing run is unfinished: IRIs are only given out once
-    every term and the index are on the network. Callers must not change it.
+    Keyed like the publish command's record. Callers must not change it.
     """
     if not label:
         return None
     try:
-        lookup = json.loads(lookup_path(label, "live").read_text())
-    except FileNotFoundError:
+        data = json.loads((settings.BASE_DIR / f"ToxTemp_{label}.json").read_text())
+    except (FileNotFoundError, ValueError):
         return None
-    if "index" not in lookup or any("pending" in e for e in lookup.values()):
+    if not data.get("question_set_iri") or not data.get("question_set_release"):
         return None
-    return lookup
+    published: dict = {
+        "set": {"iri": data["question_set_iri"]},
+        "index": {"nanopub": data["question_set_release"]},
+    }
+    for section in data.get("sections", []):
+        title = section.get("title", "").strip()
+        if (found := SECTION.fullmatch(title)) and section.get("iri"):
+            published[found.group(1)] = {"iri": section["iri"], "label": title}
+        for sub in section.get("subsections", []):
+            title = sub.get("title", "").strip()
+            if not (found := QUESTION.fullmatch(title)):
+                continue
+            key = found.group(1)
+            if sub.get("iri"):
+                published[key] = {
+                    "iri": sub["iri"],
+                    "label": title,
+                    "definition": sub.get("question", "").strip(),
+                }
+            for position, sq in enumerate(sub.get("subquestions", [])):
+                if sq.get("iri"):
+                    published[subquestion_key(key, position)] = {
+                        "iri": sq["iri"],
+                        "definition": sq.get("question", "").strip(),
+                    }
+    return published
 
 
 def iris_by_pk(
