@@ -97,9 +97,11 @@ services:
       placement:
         constraints:
           # The mail relay does not accept mail from this node. Remove this once
-          # it does. A node that joins the cluster later is allowed here, so make
-          # sure the relay accepts its mail first.
+          # it does.
           - node.hostname != h2895364.stratoserver.net
+          # Before another node gets this label, make sure the relay accepts
+          # its mail.
+          - node.labels.gluster.brick == true
       restart_policy:
         condition: on-failure
       labels:
@@ -123,6 +125,11 @@ services:
       # standalone database: shared storage is not database replication.
       mode: replicated
       replicas: 1
+      placement:
+        constraints:
+          # Only nodes that hold a copy of the stored data, not ones that read
+          # it over the network. The same rule is on every service below.
+          - node.labels.gluster.brick == true
       update_config:
         order: stop-first
       rollback_config:
@@ -136,6 +143,9 @@ services:
       # MinIO deployment. stop-first prevents overlap during normal updates.
       mode: replicated
       replicas: 1
+      placement:
+        constraints:
+          - node.labels.gluster.brick == true
       update_config:
         order: stop-first
       rollback_config:
@@ -149,6 +159,9 @@ services:
     # being scheduled before minio comes up.
     depends_on: !reset null
     deploy:
+      placement:
+        constraints:
+          - node.labels.gluster.brick == true
       # Compose's restart: "no" does not set a Swarm restart policy. Explicitly
       # retry failures but leave a successfully completed task stopped.
       restart_policy:
@@ -169,5 +182,8 @@ services:
       - /mnt/gluster/backups/toxtempassistant:/work/backups
       - /mnt/gluster/docker/toxtempassistant/data/myocyte/logs:/logs
     deploy:
+      placement:
+        constraints:
+          - node.labels.gluster.brick == true
       restart_policy:
         condition: on-failure

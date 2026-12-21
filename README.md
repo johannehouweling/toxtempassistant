@@ -414,10 +414,12 @@ Five services across `docker-compose.yml` (single-host base) and `docker-stack.y
 | `minio_init` | `ghcr.io/johannehouweling/toxtempassistant-minio-init:vX.Y.Z` | 1 one-shot | Initializes bucket / user / policy, then exits; nonzero exits are retried |
 | `backup` | `ghcr.io/johannehouweling/toxtempassistant-backup:vX.Y.Z` | 1 | Supercronic; writes to `/mnt/gluster/backups/toxtempassistant/` (cluster cron mirrors that to HiDrive) |
 
-`docker-stack.yml` keeps `djangoapp` off one node, because the mail relay does
-not accept mail from it. A node that joins the cluster later is allowed, so make
-sure the relay accepts its mail first. Redeploying an older release, whose
-`docker-stack.yml` lacks this rule, drops it.
+`docker-stack.yml` keeps every service on the nodes labelled
+`gluster.brick=true`, which hold a copy of the stored data. It also keeps
+`djangoapp` off one of them, because the mail relay does not accept mail from
+it; before another node gets the label, make sure the relay accepts its mail.
+Redeploying an older release, whose `docker-stack.yml` lacks these rules, drops
+them.
 
 `minio_init` is an ordinary replicated Swarm service with an explicit
 `on-failure` restart policy. A successful task exits and should remain
@@ -459,8 +461,8 @@ writing, as well as GlusterFS quorum and recovery behavior. If that cannot be
 guaranteed, prefer manual recovery with the old node fenced over automatic
 failover. Keep tested backups; shared storage is not a backup.
 
-The current stack permits automatic rescheduling to any eligible node; it does
-not enforce these safeguards. As an interim availability trade-off, an operator
+The current stack permits automatic rescheduling among the labelled nodes; it
+does not enforce these safeguards. As an interim availability trade-off, an operator
 can constrain each service to one verified node (for example,
 `docker service update --constraint-add 'node.hostname==<verified-node>'
 toxtempass_postgres_for_django`, and likewise for `toxtempass_minio`). Verify
