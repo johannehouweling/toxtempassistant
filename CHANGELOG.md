@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.2.1 (2026-12-21)
+
+### Bug Fixes
+
+- **deploy**: Keep every service on the nodes that hold the stored data
+  ([`c00afec`](https://github.com/johannehouweling/toxtempassistant/commit/c00afec01ab52fe11c5dd9f96203e542af87c2b7))
+
+
 ## v4.2.0 (2026-12-20)
 
 ### Features
