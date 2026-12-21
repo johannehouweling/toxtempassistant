@@ -35,7 +35,7 @@ ROBOTS_DISALLOWED_PREFIXES = (
 PAGE_LASTMOD = {
     "overview": date(2026, 9, 12),
     "about": date(2026, 9, 12),
-    "toxtemp_questions": date(2026, 9, 12),
+    "toxtemp_questions": date(2026, 12, 21),
 }
 # Signup stays crawlable but is not listed: a bare form is thin content, and the
 # landing page links to it.

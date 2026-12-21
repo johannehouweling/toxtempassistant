@@ -487,6 +487,7 @@ def generate_json_from_assay(
                 # Filename for the export
                 "filename": f"toxtemp_{slugify(title)}",
                 "reference_toxtemp": getattr(Config, "reference_toxtemp", None),
+                "toxtemp_iri": Config.toxtemp_iri,
                 "website": "toxtempassistant.vhp4safety.nl",
                 # Structured per-run LLM identities (machine-readable companion to
                 # the human-readable `config.model` string).

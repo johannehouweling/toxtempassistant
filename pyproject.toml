@@ -92,7 +92,7 @@ roc-validator = "^0.14.0"
 
 # Signing and publishing the question nanopublications
 # (manage.py publish_question_nanopubs). A maintainer's one-off, so it stays
-# out of every image: poetry install --with nanopub
+# out of the production image: poetry install --with nanopub
 [tool.poetry.group.nanopub]
 optional = true
 

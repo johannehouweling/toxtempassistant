@@ -22,7 +22,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--question-set-label",
             dest="question_set_label",
-            help="Optional QuestionSet label to use; defaults to latest visible set.",
+            default="v1",  # the ground truth is worded as v1
+            help="QuestionSet label to use (default: v1).",
         )
         parser.add_argument(
             "--experiment",
