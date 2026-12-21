@@ -4,6 +4,7 @@ import json
 
 import pytest
 from django.test import RequestFactory
+from django.urls import reverse
 from rdflib import Graph
 from rocrate_validator import services
 
@@ -22,6 +23,7 @@ from toxtempass.tests.fixtures.factories import (
     PersonFactory,
     QuestionFactory,
 )
+from toxtempass.tests.test_mcp_preview import BASE, grant
 from toxtempass.views import create_questionset_from_json
 
 LANDING = "https://toxtemp.example/assay/1/answer/"
@@ -218,6 +220,43 @@ def test_no_generation_when_every_answer_was_typed():
     assert _by_id(crate)["./"]["mentions"] == {"@id": "#answer-acceptance"}
     assert "#answer-generation" not in _by_id(crate)
     assert "prov:wasInformedBy" not in _by_id(crate)["#answer-acceptance"]
+
+
+@pytest.mark.django_db
+def test_no_generation_for_drafts_synced_through_mcp(client):
+    """A desktop model wrote them: no run here, even where it abstained."""
+    drafted = QuestionFactory(subsection__section__question_set__label="desktop")
+    abstained = QuestionFactory(subsection=drafted.subsection)
+    assay = AssayFactory(question_set=drafted.subsection.section.question_set)
+    owner = assay.study.investigation.owner
+    auth = grant(client, owner, write=True)
+    path = f"{BASE}assays/{assay.pk}/"
+    changes = {
+        str(drafted.pk): {"revision": None, "text": "Drafted there.", "abstained": False},
+        str(abstained.pk): {"revision": None, "text": "", "abstained": True},
+    }
+    body = {"template": client.get(path, **auth).json()["template"], "changes": changes}
+    sent = client.post(path + "sync/", body, content_type="application/json", **auth)
+    assert sent.status_code == 200
+    answers = client.get(path, **auth).json()["answers"]
+    assert [answers[key]["abstained"] for key in changes] == [False, True]
+    # On the website the author accepts the draft and types the answer left open.
+    client.force_login(owner)
+    saved = client.post(
+        reverse("answer_assay_questions", args=[assay.pk]),
+        {
+            f"question_{drafted.pk}": "Drafted there.",
+            f"accepted_{drafted.pk}": "on",
+            f"question_{abstained.pk}": "Typed by the author.",
+            f"accepted_{abstained.pk}": "on",
+        },
+    )
+    assert saved.json()["success"]
+
+    by_id = _by_id(_crate(assay))
+
+    assert {f"#answer-{drafted.pk}", f"#answer-{abstained.pk}"} <= by_id.keys()
+    assert "#answer-generation" not in by_id
 
 
 @pytest.mark.django_db

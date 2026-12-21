@@ -404,7 +404,7 @@ def questionnaires() -> QuerySet[QuestionSet]:
     return QuestionSet.objects.filter(
         is_visible=True,
         pk__in=Question.objects.values("subsection__section__question_set_id"),
-    )
+    ).order_by("-created_at")  # newest first, the one StartingForm preselects
 
 
 @csrf_exempt

@@ -466,3 +466,16 @@ def test_restore_own_sync_only_while_revision_is_current(client):
     assert client.post(url, form).status_code == 302
     assert client.get(path, **auth).json()["answers"][key]["text"] == "Before"
     assert client.post(url, form).status_code == 409
+
+
+def test_questionnaires_are_listed_newest_first(client):
+    older, newer = (
+        QuestionFactory(
+            subsection__section__question_set__label=label
+        ).subsection.section.question_set
+        for label in ("older", "newer")
+    )
+    assert older.created_at < newer.created_at
+    auth = grant(client, WorkspaceFactory().owner)
+    listed = client.get(BASE + "isa/", **auth).json()["questionnaires"]
+    assert [q["id"] for q in listed] == [newer.pk, older.pk]
