@@ -53,7 +53,7 @@ def test_preview_and_launch(campaign, mailoutbox):
     assert html.count("background:#0d6efd") == 2
     assert "<strong>Confirm your email address first</strong>" in html
     for body in (mailoutbox[0].body, mailoutbox[0].alternatives[0].content):
-        assert "not a response to a cybersecurity incident" in body
+        assert "The security of your scientific work is important to us." in body
         assert "Confirm your email" in body and "Reconnect ORCID" in body
         assert "multi-factor authentication" in body
 

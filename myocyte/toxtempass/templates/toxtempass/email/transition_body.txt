@@ -1,6 +1,6 @@
 Hello{% if user.first_name %} {{ user.first_name }}{% endif %},
 
-{% if launch %}Recent cyberattacks affecting research institutions and their service providers have prompted us to take extra precautions. These changes are not a response to a cybersecurity incident on ToxTempAssistant’s infrastructure.
+{% if launch %}The security of your scientific work is important to us. In light of recent cyberattacks affecting the research community and its service providers, we have taken additional measures to strengthen the security of ToxTempAssistant.
 
 We’ve strengthened browser security with HTTPS and secure sign-in cookies. We now require a verified email address to help you recover access. Your ToxTemps, workspaces and permissions are unchanged. You don’t need a new account.
 {% elif wave == 83 %}This is your last reminder about reconnecting ORCID without a ToxTempAssistant password. Your account and research will remain available after the deadline.
