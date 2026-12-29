@@ -76,7 +76,6 @@ def examples() -> list[dict]:
                 {
                     **sample,
                     **copy,
-                    "support": "support@example.org",
                     "signin_url": site + "/login/",
                     "confirm_url": site + "/confirm/" if action != "orcid" else "",
                 },

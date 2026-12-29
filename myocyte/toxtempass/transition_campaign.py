@@ -132,7 +132,6 @@ def build(log: EmailLog) -> notifications._Built | str:
         )
     heading, context = campaign_copy(wave, action)
     context.update(
-        support=config._orcid_campaign_support,
         signin_url=utilities.absolute_url(reverse("login")),
         mfa=user.authenticator_set.filter(type="totp").exists(),
         **delivery,
@@ -157,6 +156,7 @@ def campaign_copy(wave: int, action: str) -> tuple[str, dict]:
     }[wave]
     context = {
         "heading": heading,
+        "maintainer_email": config.maintainer_email,
         "wave": wave,
         "launch": wave == 0,
         "needs_orcid": action in {"both", "orcid"},

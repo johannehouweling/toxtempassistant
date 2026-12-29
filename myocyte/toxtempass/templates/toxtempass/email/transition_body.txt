@@ -24,4 +24,4 @@ After the deadline, sign in with your ToxTempAssistant email and password first.
 {% endif %}{% if launch and not mfa %}{% if html %}<strong>{% endif %}Recommended: enable MFA{% if html %}</strong>{% endif %}
 Open Account → Security, connect a free authenticator app and save your recovery codes separately.
 
-{% endif %}We’ll never ask you to email passwords, verification codes or recovery codes. If you need help or can’t access your registered email, contact {{ support }}.
+{% endif %}We’ll never ask you to email passwords, verification codes or recovery codes. If you need help or can’t access your registered email, contact {% if html %}<a href="mailto:{{ maintainer_email }}" style="color:#0d6efd;overflow-wrap:anywhere;">{{ maintainer_email }}</a>{% else %}{{ maintainer_email }}{% endif %}.

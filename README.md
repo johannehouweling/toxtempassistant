@@ -68,7 +68,7 @@ Do not remove existing link handlers at cutover. When replacing an issuer, drain
 
 ### Combined account campaign (#381)
 
-Campaign mail remains off independently of reconnection. Before launch use `python3 manage.py transition_campaign --dry-run --wave 0 --limit 1000` for aggregate counts of up to 1,000 candidates, not a mailing. Repeat for waves 30, 60 and 83. Set the monitored `Config._orcid_campaign_support` address and canonical `SITE_URL`. Do not run the old standalone confirmation mailing. Obtain explicit approval for dates, audience and both message formats before setting `Config._orcid_campaign_enabled = True` on workers.
+Campaign mail remains off independently of reconnection. Before launch use `python3 manage.py transition_campaign --dry-run --wave 0 --limit 1000` for aggregate counts of up to 1,000 candidates, not a mailing. Repeat for waves 30, 60 and 83. Confirm that `Config.maintainer_email` is monitored and `SITE_URL` is canonical. Do not run the old standalone confirmation mailing. Obtain explicit approval for dates, audience and both message formats before setting `Config._orcid_campaign_enabled = True` on workers.
 
 The shared periodic job queues up to 50 candidates per tick. Day 0 is 90 days before the last date. Only the latest due wave runs, not a backlog; day 83 is ORCID-only. Each delivery and retry uses current eligibility, skips completed users and excludes staff. `python3 manage.py transition_campaign --status` shows aggregate wave and delivery counts. Reminders are account mail, not a general announcement. New signup deletion timers are unchanged.
 

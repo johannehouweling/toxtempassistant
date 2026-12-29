@@ -54,7 +54,6 @@ class Config:
     _orcid_transition_enabled = True
     _orcid_transition_end = date(2027, 3, 30)  # inclusive for all researchers
     _orcid_campaign_enabled = False
-    _orcid_campaign_support = ""
 
     _mcp_grant_hours = 12
     _mcp_grant_choices = (12, 24, 72, 168, 336, 744)

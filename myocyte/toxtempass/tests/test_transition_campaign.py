@@ -24,7 +24,6 @@ def campaign(settings, monkeypatch):
         config, "_orcid_transition_end", timezone.now().date() + timedelta(days=90)
     )
     monkeypatch.setattr(config, "_orcid_campaign_enabled", True)
-    monkeypatch.setattr(config, "_orcid_campaign_support", "support@example.org")
     settings.SITE_URL = "https://example.org"
     return PersonFactory(
         email_confirmed_at=None,
@@ -51,6 +50,8 @@ def test_preview_and_launch(campaign, mailoutbox):
     )
     html = mailoutbox[0].alternatives[0].content
     assert html.count("background:#0d6efd") == 2
+    assert f'mailto:{config.maintainer_email}' in html
+    assert config.maintainer_email in mailoutbox[0].body
     assert "<strong>Confirm your email address first</strong>" in html
     for body in (mailoutbox[0].body, mailoutbox[0].alternatives[0].content):
         assert "The security of your scientific work is important to us." in body

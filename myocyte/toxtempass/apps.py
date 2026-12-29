@@ -30,7 +30,7 @@ class ToxtempassConfig(AppConfig):
         from toxtempass import config
 
         if config._orcid_campaign_enabled and not (
-            config._orcid_campaign_support.strip() and settings.SITE_URL
+            config.maintainer_email.strip() and settings.SITE_URL
         ):
             raise ImproperlyConfigured("Campaign requires a support address and SITE_URL")
 
