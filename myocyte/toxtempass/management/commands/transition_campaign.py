@@ -1,10 +1,10 @@
 """Preview or cancel only #381 campaign mail; never dispatch from the CLI."""
 
-from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db.models import Count
 from django.utils import timezone
 
+from toxtempass import config
 from toxtempass.models import EmailLog
 from toxtempass.transition_campaign import KIND, WAVES, schedule
 
@@ -36,7 +36,7 @@ class Command(BaseCommand):
                 " ".join(f"{key}={counts[key]}" for key in ("email", "orcid", "both"))
             )
         elif options["cancel_pending"]:
-            if settings.ORCID_CAMPAIGN_ENABLED:
+            if config._orcid_campaign_enabled:
                 raise CommandError("Pause campaign mail on all workers first")
             count = rows.filter(status=EmailLog.Status.PENDING).update(
                 status=EmailLog.Status.SKIPPED,

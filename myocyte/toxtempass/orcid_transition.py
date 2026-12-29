@@ -4,12 +4,13 @@ from allauth.account.internal.flows.login import perform_login
 from allauth.account.models import Login
 from allauth.account.stages import LoginStage
 from allauth.socialaccount.models import SocialAccount
-from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
+
+from toxtempass import config
 
 from .models import Person
 from .utilities import is_rate_limited
@@ -18,8 +19,8 @@ from .utilities import is_rate_limited
 def available() -> bool:
     """Give the cutoff precedence over the rollout switch."""
     return (
-        settings.ORCID_TRANSITION_ENABLED
-        and timezone.now().date() <= settings.ORCID_TRANSITION_END
+        config._orcid_transition_enabled
+        and timezone.now().date() <= config._orcid_transition_end
     )
 
 

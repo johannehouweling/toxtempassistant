@@ -291,8 +291,8 @@ def _skip_reason(spec: EmailKind, user: Person | None) -> str:
 def _dispatchable(now: datetime) -> QuerySet[EmailLog]:
     """Hold campaign retries while paused, but allow expired rows to be retired."""
     rows = EmailLog.objects.filter(status=EmailLog.Status.PENDING)
-    if not settings.ORCID_CAMPAIGN_ENABLED and (
-        now.date() <= settings.ORCID_TRANSITION_END
+    if not config._orcid_campaign_enabled and (
+        now.date() <= config._orcid_transition_end
     ):
         return rows.exclude(kind=TRANSITION)
     return rows
@@ -1110,7 +1110,7 @@ def run_email_jobs(now: datetime | None = None) -> None:
 
 def _schedule_transition(now: datetime) -> None:
     """Use the shared dispatcher; never persist a temporary task import (#381)."""
-    if settings.ORCID_CAMPAIGN_ENABLED and settings.ORCID_TRANSITION_ENABLED:
+    if config._orcid_campaign_enabled and config._orcid_transition_enabled:
         from .transition_campaign import schedule
 
         schedule(now)

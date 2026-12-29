@@ -8,7 +8,7 @@ import pytest
 from django.core.management import call_command
 from django.utils import timezone
 
-from toxtempass import notifications
+from toxtempass import config, notifications
 from toxtempass.models import EmailLog
 from toxtempass.tests.fixtures.factories import PersonFactory
 from toxtempass.transition_campaign import KIND, schedule, wave_on
@@ -18,11 +18,13 @@ ORCID = "0000-0002-1825-0097"
 
 
 @pytest.fixture
-def campaign(settings):
-    settings.ORCID_TRANSITION_ENABLED = True
-    settings.ORCID_TRANSITION_END = timezone.now().date() + timedelta(days=90)
-    settings.ORCID_CAMPAIGN_ENABLED = True
-    settings.ORCID_CAMPAIGN_SUPPORT = "support@example.org"
+def campaign(settings, monkeypatch):
+    monkeypatch.setattr(config, "_orcid_transition_enabled", True)
+    monkeypatch.setattr(
+        config, "_orcid_transition_end", timezone.now().date() + timedelta(days=90)
+    )
+    monkeypatch.setattr(config, "_orcid_campaign_enabled", True)
+    monkeypatch.setattr(config, "_orcid_campaign_support", "support@example.org")
     settings.SITE_URL = "https://example.org"
     return PersonFactory(
         email_confirmed_at=None,
@@ -96,29 +98,31 @@ def test_completion_during_retry(campaign, mailoutbox):
     assert row.status == EmailLog.Status.SKIPPED and not mailoutbox
 
 
-def test_pause_resume_and_final_wave(campaign, settings, mailoutbox):
+def test_pause_resume_and_final_wave(campaign, monkeypatch, mailoutbox):
     PersonFactory(email_confirmed_at=None, delete_if_unconfirmed=False)
-    settings.ORCID_TRANSITION_END = timezone.now().date() + timedelta(days=7)
+    monkeypatch.setattr(
+        config, "_orcid_transition_end", timezone.now().date() + timedelta(days=7)
+    )
     assert schedule(timezone.now()) == {"both": 1}
-    settings.ORCID_CAMPAIGN_ENABLED = False
+    monkeypatch.setattr(config, "_orcid_campaign_enabled", False)
     assert not notifications.deliver([EmailLog.objects.get(kind=KIND).pk])
     notifications.run_email_jobs()
     assert (
         not mailoutbox
         and EmailLog.objects.get(kind=KIND).status == EmailLog.Status.PENDING
     )
-    settings.ORCID_CAMPAIGN_ENABLED = True
+    monkeypatch.setattr(config, "_orcid_campaign_enabled", True)
     notifications.run_email_jobs()
     assert len(mailoutbox) == 1 and mailoutbox[0].to == [campaign.email]
     assert "multi-factor authentication" not in mailoutbox[0].body
 
 
-def test_shutdown_and_scoped_cleanup(campaign, settings, mailoutbox):
+def test_shutdown_and_scoped_cleanup(campaign, monkeypatch, mailoutbox):
     schedule(timezone.now())
     ordinary = notifications.queue_email(
         notifications.PASSWORD_CHANGED, user=campaign, send_after=timezone.now()
     )
-    settings.ORCID_CAMPAIGN_ENABLED = False
+    monkeypatch.setattr(config, "_orcid_campaign_enabled", False)
     for expected in (1, 0):
         output = StringIO()
         call_command("transition_campaign", "--cancel-pending", stdout=output)
@@ -127,9 +131,11 @@ def test_shutdown_and_scoped_cleanup(campaign, settings, mailoutbox):
     assert ordinary.status == EmailLog.Status.PENDING and not mailoutbox
 
 
-def test_no_delivery_after_deadline(campaign, settings, mailoutbox):
+def test_no_delivery_after_deadline(campaign, monkeypatch, mailoutbox):
     schedule(timezone.now())
-    settings.ORCID_TRANSITION_END = timezone.now().date() - timedelta(days=1)
+    monkeypatch.setattr(
+        config, "_orcid_transition_end", timezone.now().date() - timedelta(days=1)
+    )
     notifications.run_email_jobs()
     assert (
         not mailoutbox
@@ -147,12 +153,12 @@ def test_do_not_duplicate_standalone_confirmation(campaign, mailoutbox):
     assert EmailLog.objects.get(kind=KIND).status == EmailLog.Status.SKIPPED
 
 
-def test_batch_progress_and_default_off(campaign, settings, mailoutbox):
+def test_batch_progress_and_default_off(campaign, monkeypatch, mailoutbox):
     PersonFactory(delete_if_unconfirmed=False, email_confirmed_at=None)
-    settings.ORCID_CAMPAIGN_ENABLED = False
+    monkeypatch.setattr(config, "_orcid_campaign_enabled", False)
     notifications.run_email_jobs()
     assert not EmailLog.objects.filter(kind=KIND).exists()
-    settings.ORCID_CAMPAIGN_ENABLED = True
+    monkeypatch.setattr(config, "_orcid_campaign_enabled", True)
     for expected in (1, 1, 0):
         assert schedule(timezone.now(), limit=1).total() == expected
     output = StringIO()

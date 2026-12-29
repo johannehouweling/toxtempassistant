@@ -8,6 +8,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.urls import reverse
 from django.utils import timezone
 
+from toxtempass import config
+
 
 class Command(BaseCommand):
     help = "Check initial production sign-in configuration without contacting services."
@@ -51,11 +53,11 @@ class Command(BaseCommand):
             errors.append("Invalid MFA_ENCRYPTION_KEY")
         if settings.MFA_ENCRYPTION_KEY == settings.SECRET_KEY:
             errors.append("MFA_ENCRYPTION_KEY must be independent of SECRET_KEY")
-        if not settings.ORCID_TRANSITION_ENABLED or (
-            settings.ORCID_TRANSITION_END < timezone.now().date()
+        if not config._orcid_transition_enabled or (
+            config._orcid_transition_end < timezone.now().date()
         ):
             errors.append("Approve and enable an unexpired ORCID transition for cutover")
-        if settings.ORCID_CAMPAIGN_ENABLED or settings.STAFF_MFA_REQUIRED:
+        if config._orcid_campaign_enabled or config._staff_mfa_required:
             errors.append("Keep campaign mail and staff enforcement off at cutover")
         if errors:
             raise CommandError("\n".join(errors))

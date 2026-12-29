@@ -26,6 +26,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
+from . import config
 from .models import Person, WorkspaceRole
 
 
@@ -33,7 +34,7 @@ class AccountAdapter(DefaultAccountAdapter):
     def get_login_stages(self) -> list[str]:
         """Keep #381 reconciliation after every normal login challenge."""
         stages = super().get_login_stages()
-        if settings.ORCID_TRANSITION_ENABLED:
+        if config._orcid_transition_enabled:
             stages.append("toxtempass.orcid_transition.FinishReconnection")
         return stages
 
@@ -109,7 +110,7 @@ class OrcidAdapter(DefaultSocialAccountAdapter):
             return
         person = Person.objects.filter(orcid_id=uid).first()
         if person:
-            if not settings.ORCID_TRANSITION_ENABLED:
+            if not config._orcid_transition_enabled:
                 raise ImmediateHttpResponse(
                     render(request, "orcid_reconnect.html", status=403)
                 )
@@ -129,7 +130,7 @@ class MFAAdapter(DefaultMFAAdapter):
     def can_delete_authenticator(self, authenticator: Authenticator) -> bool:
         """Do not allow mandatory TOTP to be turned off by its owner."""
         user = authenticator.user
-        if settings.STAFF_MFA_REQUIRED and (user.is_staff or user.is_superuser):
+        if config._staff_mfa_required and (user.is_staff or user.is_superuser):
             return authenticator.type != "totp"
         return super().can_delete_authenticator(authenticator)
 
@@ -193,8 +194,8 @@ def session_policy(get_response: Callable) -> Callable:
         # #381: invalidate even challenges that have already reached the MFA stage.
         pending = request.session.get("account_login") or {}
         if pending.get("state", {}).get("reconnect_orcid") and (
-            not settings.ORCID_TRANSITION_ENABLED
-            or timezone.now().date() > settings.ORCID_TRANSITION_END
+            not config._orcid_transition_enabled
+            or timezone.now().date() > config._orcid_transition_end
         ):
             from allauth.account.internal.stagekit import clear_login
 
@@ -211,7 +212,7 @@ def session_policy(get_response: Callable) -> Callable:
                 elif deadline < request.session.get_expiry_date():
                     request.session.set_expiry(deadline)
         if (
-            settings.STAFF_MFA_REQUIRED
+            config._staff_mfa_required
             and request.user.is_authenticated
             and (user.is_staff or user.is_superuser)
             and not user.authenticator_set.filter(type="totp").exists()

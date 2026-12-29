@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from toxtempass import config
 from toxtempass.models import Person
 from toxtempass.tests.fixtures.factories import (
     AnswerFactory,
@@ -25,8 +26,8 @@ def test_identity_preserves_email_evidence_not_staff_or_orcid():
     assert not user.socialaccount_set.exists()
 
 
-def test_staff_enrollment_and_verification(client, settings):
-    settings.STAFF_MFA_REQUIRED = True
+def test_staff_enrollment_and_verification(client, monkeypatch):
+    monkeypatch.setattr(config, "_staff_mfa_required", True)
     user = PersonFactory(is_staff=True, email_confirmed_at=None)
     client.force_login(user)
     assert client.get(reverse("admin:index")).url == reverse("mfa_index")
@@ -202,10 +203,10 @@ def _orcid_callback(client):
 
 
 def test_unconfirmed_legacy_researcher_gets_support_instructions(
-    client, settings, mailoutbox
+    client, monkeypatch, mailoutbox
 ):
-    settings.ORCID_TRANSITION_ENABLED = True
-    settings.ORCID_TRANSITION_END = timezone.now().date()
+    monkeypatch.setattr(config, "_orcid_transition_enabled", True)
+    monkeypatch.setattr(config, "_orcid_transition_end", timezone.now().date())
     person = PersonFactory(
         orcid_id=ORCID, legacy_orcid_pending=ORCID, email_confirmed_at=None
     )
@@ -216,8 +217,8 @@ def test_unconfirmed_legacy_researcher_gets_support_instructions(
     assert "_auth_user_id" not in client.session
 
 
-def test_established_orcid_works_without_transition(client, settings):
-    settings.ORCID_TRANSITION_ENABLED = False
+def test_established_orcid_works_without_transition(client, monkeypatch):
+    monkeypatch.setattr(config, "_orcid_transition_enabled", False)
     user = PersonFactory(orcid_id=ORCID)
     assert _orcid_callback(client).status_code == 403
     client.force_login(user)
@@ -250,7 +251,7 @@ def test_new_orcid_signup_uses_existing_registration_form(client):
     assert not person.preferences["beta_admitted"]
 
 
-def test_transition_completes_only_after_mfa(client, settings):
+def test_transition_completes_only_after_mfa(client, monkeypatch):
     from allauth.mfa.totp.internal.auth import (
         TOTP,
         format_hotp_value,
@@ -262,8 +263,8 @@ def test_transition_completes_only_after_mfa(client, settings):
     user = PersonFactory(
         email="legacy@example.org", orcid_id=ORCID, legacy_orcid_pending=ORCID
     )
-    settings.ORCID_TRANSITION_ENABLED = True
-    settings.ORCID_TRANSITION_END = timezone.now().date()
+    monkeypatch.setattr(config, "_orcid_transition_enabled", True)
+    monkeypatch.setattr(config, "_orcid_transition_end", timezone.now().date())
     secret = generate_totp_secret()
     TOTP.activate(user, secret)
     count = Person.objects.count()
@@ -279,7 +280,7 @@ def test_transition_completes_only_after_mfa(client, settings):
     assert client.session["_auth_user_id"] == str(user.pk)
     assert Person.objects.count() == count
     client.logout()
-    settings.ORCID_TRANSITION_ENABLED = False
+    monkeypatch.setattr(config, "_orcid_transition_enabled", False)
     assert _orcid_callback(client).url == reverse("mfa_authenticate")
 
 
@@ -308,14 +309,14 @@ def test_unverified_returning_login_requires_email_proof(client, mailoutbox):
 
 @pytest.mark.parametrize("closed", [False, True])
 def test_orcid_reconnection_requires_separate_email_proof(
-    client, settings, mailoutbox, closed
+    client, monkeypatch, mailoutbox, closed
 ):
 
     user = PersonFactory(
         email="verified@example.org", orcid_id=ORCID, legacy_orcid_pending=ORCID
     )
-    settings.ORCID_TRANSITION_ENABLED = True
-    settings.ORCID_TRANSITION_END = timezone.now().date()
+    monkeypatch.setattr(config, "_orcid_transition_enabled", True)
+    monkeypatch.setattr(config, "_orcid_transition_end", timezone.now().date())
     result = _orcid_callback(client)
     assert result.url == reverse("account_confirm_login_code")
     assert not user.socialaccount_set.exists()
@@ -324,19 +325,27 @@ def test_orcid_reconnection_requires_separate_email_proof(
     assert "ABC123" in mailoutbox[-1].body
     assert client.get(result.url).status_code == 200
     if closed:
-        settings.ORCID_TRANSITION_END -= timedelta(days=1)
+        monkeypatch.setattr(
+            config, "_orcid_transition_end", timezone.now().date() - timedelta(days=1)
+        )
     client.post(result.url, {"code": "ABC123"})
     assert user.socialaccount_set.filter(uid=ORCID).exists() is not closed
     assert ("_auth_user_id" in client.session) is not closed
 
 
-def test_security_settings_and_admin_login(client):
+@pytest.mark.parametrize("mandatory", [False, True])
+def test_security_settings_and_admin_login(client, monkeypatch, mandatory):
+    monkeypatch.setattr(config, "_staff_mfa_required", mandatory)
     assert client.get(reverse("admin:login")).url.startswith("/login/")
-    user = PersonFactory(email="reauth@example.org")
+    user = PersonFactory(email="reauth@example.org", is_staff=True)
     user.set_password("Example password 207!")
     user.save()
     client.force_login(user)
-    for name in ("mfa_index", "usersessions_list", "account_reauthenticate"):
+    if mandatory:
+        assert client.get(reverse("admin:index")).url == reverse("mfa_activate_totp")
+    else:
+        assert client.get(reverse("admin:index")).status_code == 200
+    for name in ("mfa_index", "account_reauthenticate"):
         assert client.get(reverse(name)).status_code == 200
     client.post(reverse("account_reauthenticate"), {"password": "Example password 207!"})
     setup = client.get(reverse("mfa_activate_totp"))
@@ -359,6 +368,8 @@ def test_security_settings_and_admin_login(client):
     assert b'id="save-codes"' in first.content
     assert b'id="recovery_codes"' not in client.get(result.url).content
     assert user.authenticator_set.filter(type="recovery_codes").exists()
+    assert client.get(reverse("admin:index")).status_code == 200
+    assert client.get(reverse("usersessions_list")).status_code == 200
 
 
 def test_stale_session_needs_reauthentication_for_unlink(client):

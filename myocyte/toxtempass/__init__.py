@@ -2,6 +2,7 @@
 import logging
 import os
 import tempfile
+from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final, Mapping
@@ -45,6 +46,16 @@ class Config:
     """Put all parameters below here."""
 
     debug = settings.DEBUG
+    # #395: enrollment is always available; enforce only after recovery rehearsal.
+    _staff_mfa_required = False
+
+    # Temporary #381 policy. Enable reconnection at approved cutover; launch mail
+    # separately after confirming the support address and reviewing the audience.
+    _orcid_transition_enabled = False
+    _orcid_transition_end = date(2027, 4, 18)  # inclusive for all researchers
+    _orcid_campaign_enabled = False
+    _orcid_campaign_support = ""
+
     _mcp_grant_hours = 12
     _mcp_grant_choices = (12, 24, 72, 168, 336, 744)
     # degbug = settings.DEBUG

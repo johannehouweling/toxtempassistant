@@ -1,6 +1,5 @@
 import logging
 from typing import Dict
-from django.conf import settings
 
 from .workspace import get_workspace_list
 from django.http import HttpRequest
@@ -25,12 +24,12 @@ def current_url_name(request) -> dict:
         name = ""
     context = {"current_url_name": name}
     if name == "mfa_index":
-        if settings.ORCID_TRANSITION_ENABLED and request.user.legacy_orcid_pending:
+        if config._orcid_transition_enabled and request.user.legacy_orcid_pending:
             from .orcid_transition import available
 
             if available() and request.user.legacy_orcid_pending == request.user.orcid_id:
-                context["transition_last_day"] = settings.ORCID_TRANSITION_END
-        context["staff_mfa_required"] = settings.STAFF_MFA_REQUIRED and (
+                context["transition_last_day"] = config._orcid_transition_end
+        context["staff_mfa_required"] = config._staff_mfa_required and (
             request.user.is_staff or request.user.is_superuser
         )
     return context

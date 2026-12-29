@@ -5,6 +5,7 @@ from allauth.mfa.recovery_codes.internal.auth import RecoveryCodes
 from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret
 from django.urls import reverse
 
+from toxtempass import config
 from toxtempass.tests.fixtures.factories import PersonFactory
 
 pytestmark = pytest.mark.django_db
@@ -12,8 +13,8 @@ PASSWORD = "Staff enrollment example 395!"
 
 
 @pytest.fixture
-def staff(settings):
-    settings.STAFF_MFA_REQUIRED = True
+def staff(monkeypatch):
+    monkeypatch.setattr(config, "_staff_mfa_required", True)
     user = PersonFactory(is_staff=True, email="staff@example.org")
     user.set_password(PASSWORD)
     user.save()

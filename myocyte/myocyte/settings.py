@@ -12,7 +12,6 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 import logging
 import os
 import sys
-from datetime import date
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -278,14 +277,6 @@ AUTH_USER_MODEL = "toxtempass.Person"
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_ADAPTER = "toxtempass.authentication.AccountAdapter"
 SOCIALACCOUNT_ADAPTER = "toxtempass.authentication.OrcidAdapter"
-ORCID_TRANSITION_ENABLED = (
-    os.getenv("ORCID_TRANSITION_ENABLED", "false").lower() == "true"
-)
-ORCID_TRANSITION_END = date.fromisoformat(os.getenv("ORCID_TRANSITION_END", "2027-04-18"))
-ORCID_CAMPAIGN_ENABLED = os.getenv("ORCID_CAMPAIGN_ENABLED", "false").lower() == "true"
-ORCID_CAMPAIGN_SUPPORT = os.getenv("ORCID_CAMPAIGN_SUPPORT", "").strip()
-if ORCID_CAMPAIGN_ENABLED and not (ORCID_CAMPAIGN_SUPPORT and SITE_URL):
-    raise ImproperlyConfigured("Campaign requires ORCID_CAMPAIGN_SUPPORT and SITE_URL")
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_REAUTHENTICATION_TIMEOUT = 900
@@ -306,7 +297,6 @@ except ValueError as exc:
     raise ImproperlyConfigured(
         "Set a persistent, independent MFA_ENCRYPTION_KEY."
     ) from exc
-STAFF_MFA_REQUIRED = os.getenv("STAFF_MFA_REQUIRED", "false").lower() == "true"
 SOCIALACCOUNT_AUTO_SIGNUP = False
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
 SOCIALACCOUNT_PROVIDERS = {

@@ -3,6 +3,7 @@ import os
 
 from django.apps import AppConfig
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
 _LOG = logging.getLogger(__name__)
 
@@ -26,6 +27,12 @@ class ToxtempassConfig(AppConfig):
         """Log a summary of key settings on startup."""
         import toxtempass.signals  # noqa: F401, I001
         import toxtempass.authentication  # noqa: F401
+        from toxtempass import config
+
+        if config._orcid_campaign_enabled and not (
+            config._orcid_campaign_support.strip() and settings.SITE_URL
+        ):
+            raise ImproperlyConfigured("Campaign requires a support address and SITE_URL")
 
         summary = {
             "DJANGO_DEBUG": _limit(settings.DEBUG),

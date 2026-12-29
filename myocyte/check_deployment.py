@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import date
 from io import StringIO
+from unittest.mock import patch
 
 import django
 from cryptography.fernet import Fernet
@@ -30,10 +31,6 @@ urlpatterns = [path("probe/", issue_cookies)]
 
 class DeploymentTests(SimpleTestCase):
     @override_settings(
-        ORCID_TRANSITION_ENABLED=True,
-        ORCID_TRANSITION_END=date.max,
-        ORCID_CAMPAIGN_ENABLED=False,
-        STAFF_MFA_REQUIRED=False,
         SOCIALACCOUNT_PROVIDERS={
             "orcid": {
                 "BASE_DOMAIN": "orcid.org",
@@ -49,15 +46,26 @@ class DeploymentTests(SimpleTestCase):
     )
     def test_initial_auth_rollout(self) -> None:
         """Validate the first release without a database, provider or mail server."""
+        from toxtempass import config
+
+        self.enterContext(
+            patch.multiple(
+                config,
+                _orcid_transition_enabled=True,
+                _orcid_transition_end=date.max,
+                _orcid_campaign_enabled=False,
+                _staff_mfa_required=False,
+            )
+        )
         output = StringIO()
         call_command("check_auth_rollout", stdout=output)
         self.assertIn("/orcid/callback/", output.getvalue())
         self.assertNotIn("synthetic-secret", output.getvalue())
         for invalid in (
-            {"STAFF_MFA_REQUIRED": True},
-            {"ORCID_CAMPAIGN_ENABLED": True},
-            {"ORCID_TRANSITION_ENABLED": False},
-            {"ORCID_TRANSITION_END": date.min},
+            {"_staff_mfa_required": True},
+            {"_orcid_campaign_enabled": True},
+            {"_orcid_transition_enabled": False},
+            {"_orcid_transition_end": date.min},
             {"SITE_URL": "http://example.invalid"},
             {"SITE_URL": "https://other.invalid"},
             {"MFA_ENCRYPTION_KEY": settings.SECRET_KEY},
@@ -66,7 +74,13 @@ class DeploymentTests(SimpleTestCase):
             {"DEBUG": True},
             {"TESTING": True},
         ):
-            with self.subTest(field=next(iter(invalid))), override_settings(**invalid):
+            field = next(iter(invalid))
+            override = (
+                patch.multiple(config, **invalid)
+                if field.startswith("_")
+                else override_settings(**invalid)
+            )
+            with self.subTest(field=field), override:
                 with self.assertRaises(CommandError) as error:
                     call_command("check_auth_rollout", stdout=output)
                 self.assertNotIn("synthetic-secret", str(error.exception))
