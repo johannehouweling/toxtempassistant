@@ -48,14 +48,8 @@ class DeploymentTests(SimpleTestCase):
         """Validate the first release without a database, provider or mail server."""
         from toxtempass import config
 
-        self.enterContext(
-            patch.multiple(
-                config,
-                _orcid_transition_enabled=True,
-                _orcid_transition_end=date.max,
-                _orcid_campaign_enabled=False,
-            )
-        )
+        # Exercise the candidate's real switches without making CI date-dependent.
+        self.enterContext(patch.object(config, "_orcid_transition_end", date.max))
         output = StringIO()
         call_command("check_auth_rollout", stdout=output)
         self.assertIn("/orcid/callback/", output.getvalue())

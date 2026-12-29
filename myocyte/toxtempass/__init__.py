@@ -49,9 +49,9 @@ class Config:
     # #395: unenrolled staff and superusers must complete setup before access.
     _staff_mfa_required = True
 
-    # Temporary #381 policy. Enable reconnection at approved cutover; launch mail
-    # separately after confirming the support address and reviewing the audience.
-    _orcid_transition_enabled = False
+    # Temporary #381 policy. Reconnection starts at cutover; campaign mail
+    # requires separate approval of the support address and audience.
+    _orcid_transition_enabled = True
     _orcid_transition_end = date(2027, 4, 18)  # inclusive for all researchers
     _orcid_campaign_enabled = False
     _orcid_campaign_support = ""
