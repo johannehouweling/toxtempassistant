@@ -89,7 +89,6 @@
      so utility classes still win over these rules. */
   @layer custom {
     /* Ensure both icon spans are positioned so they overlap, if needed */
-    /* No display here: the button's own inline-flex puts the icon beside the email. */
     .orcid-icon-container {
       position: relative;
     }
@@ -143,21 +142,23 @@
             <div class="card bg-body border-0">
                 <div class="card m-5 border-0 d-flex align-items-center flex-row bg-primary" style="height:100px;">           
                     <h2 class="m-3 sm:m-5 fg-white fs-2xl sm:fs-3xl" id="id_headline"><a href="{%url 'overview'%}" class="text-decoration-none fg-white"><i class="bi bi-clipboard-heart me-3"></i><b>ToxTemp</b><wbr>Assistant</a></h2>
-                    <span class="badge d-none md:d-block theme-warning" data-bs-toggle="tooltip" data-bs-custom-class="header-tooltip" title="This app is still in beta. Features may change."><a class="text-decoration-none fg-reset" href="https://github.com/johannehouweling/ToxTempAssistant/releases">{{config.version}}</a></span>
+                    <span class="badge d-none md:d-inline-flex theme-warning" data-bs-toggle="tooltip" data-bs-custom-class="header-tooltip" title="This app is still in beta. Features may change."><a class="text-decoration-none fg-reset" href="https://github.com/johannehouweling/ToxTempAssistant/releases">{{config.version}}</a></span>
                     {% if user.is_authenticated %} 
-                    <button class="btn-outline theme-inverse orcid-icon-container align-items-start ms-auto fs-md me-5" data-bs-theme="dark" id="id_user_menu" type="button" aria-label="Open account menu" data-bs-toggle="drawer" data-bs-target="#offcanvasUser" aria-controls="offcanvasUser">
-                        <i class="bi bi-person-badge d-none lg:d-inline" aria-hidden="true"></i>
+                    <button class="btn-outline theme-inverse orcid-icon-container ms-auto fs-md me-5" data-bs-theme="dark" id="id_user_menu" type="button" aria-label="Open account menu" data-bs-toggle="drawer" data-bs-target="#offcanvasUser" aria-controls="offcanvasUser">
                         <span class="lg:d-none">Account</span>
                         <div class="d-none lg:d-block">
-                          {{ user.email }}
+                          <div class="d-flex align-items-center gap-2">
+                              <i class="bi bi-person-badge" aria-hidden="true"></i>
+                              {{ user.email }}
+                          </div>
                           {% if user.orcid_id %}
-                          <div class="d-flex align-items-center gap-1">
+                          <div class="d-flex align-items-center gap-2">
                               {# The logo is a solid white image; dimmed, it matches the grey button text. #}
                               <div class="position-relative d-inline-flex opacity-75">
-                                <span class="svg-normal">
+                                <span class="svg-normal d-flex">
                                     <img style="height:1em" src="{% static 'toxtempass/img/ORCID-iD_icon_reversed_vector.svg' %}" alt="ORCID">
                                 </span>
-                                <span class="svg-focus position-absolute">
+                                <span class="svg-focus d-flex position-absolute">
                                     <img style="height:1em" src="{% static 'toxtempass/img/ORCID-iD_icon_BW_vector.svg' %}" alt="ORCID">
                                 </span>
                               </div>
