@@ -53,7 +53,11 @@ class Config:
     # requires separate approval of the support address and audience.
     _orcid_transition_enabled = True
     _orcid_transition_end = date(2027, 3, 30)  # inclusive for all researchers
-    _orcid_campaign_enabled = False
+    _orcid_campaign_enabled = (
+        not settings.DEBUG
+        and not settings.TESTING
+        and settings.SITE_URL == "https://toxtempassistant.vhp4safety.nl"
+    )
 
     _mcp_grant_hours = 12
     _mcp_grant_choices = (12, 24, 72, 168, 336, 744)
