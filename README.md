@@ -42,6 +42,16 @@ Before upgrading, provision `MFA_ENCRYPTION_KEY` in the deployment secret store,
 
 **Retirement inventory (#381):** Disable first. Let all pending allauth login stages expire before removing hooks. Keep `account_confirm_login_code` for ordinary email verification. Remove the temporary pending-login cleanup from `session_policy`. Remove the temporary `orcid_transition` module, the two transition settings, and the `AccountAdapter` stage and code-condition for `reconnect_orcid`. Keep the existing-person guard in `OrcidAdapter`, returning the reconnection instructions instead of calling `begin`. Remove writes to `legacy_orcid_pending` on connect/unlink. Only after the rollback window, drop that field in a new migration; retain 0057, `orcid_id`, allauth records and scientific data. Test upgrade, new install and established login again. Never purge the shared mail queue.
 
+### Session and staff recovery checklist (#396, #395)
+
+Save edits before switching roles or browsers. After a release sign-out or a shortened session, sign in again and check the latest saved revision before resuming. Account → Active sessions ends **all other browsers**, not one selected device. Revoke MCP access and workspace tokens separately. After confirming your identity, repeat the intended action once; the browser does not automatically issue credentials. Report unexpected sign-outs to support with the time and action, never cookies or codes.
+
+**Enrollment notice (send separately to staff):** Confirm your registered address, then open Account → Security → Set up authenticator app. Store the one-time recovery codes separately from your phone. Verify sign-in in another browser before closing the first one. Never send anyone the QR image, setup key, password or recovery codes.
+
+Before enforcing staff MFA, the service owner and an independent administrator must confirm two enrolled administrators, tested recovery and staffed support coverage. Record approval and date privately. Only then set `STAFF_MFA_REQUIRED=true`, verify staff and ordinary sign-in, and monitor support requests. Do not disable enforcement globally to recover one account.
+
+If a device is lost, use an unused recovery code and contact support for supervised replacement of the lost factor. If no codes remain, suspend privileged access pending institutional identity checks via an independently established channel and approval by a second authorized reviewer. Email access or a password reset alone never authorizes factor removal. Use the institution's approved recovery process; if none exists, escalate rather than granting an exception. Revoke sessions and affected grants, notify the registered owner, supervise fresh enrollment and replacement codes, and verify sign-in before restoring privileges. Record the ticket, reviewers, timestamps and outcome privately, never factor material. Rehearse with synthetic accounts before rollout.
+
 ## Spin up server with docker
 We work with a `.env` file to store mission critical information and setups. These need to be set to match your local environment. In addition, please revise `myocyte/dockerfiles/nginx/nginx.conf` to the settings needed for your specific setup.
 
