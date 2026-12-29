@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.3.2 (2026-12-29)
+
+### Chores
+
+- Bump versions
+  ([`908a0a0`](https://github.com/johannehouweling/toxtempassistant/commit/908a0a03f17f76d60e239c56b0962083b79dbf85))
+
+
 ## v4.3.1 (2026-12-29)
 
 ### Bug Fixes
