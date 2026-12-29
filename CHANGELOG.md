@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.4.1 (2026-12-29)
+
+### Bug Fixes
+
+- **ui**: Line up the email and ORCID iD in the header
+  ([`014f955`](https://github.com/johannehouweling/toxtempassistant/commit/014f9557789cec365b4d4ed423bc8a7d3d533535))
+
+
 ## v4.4.0 (2026-12-29)
 
 ### Features
