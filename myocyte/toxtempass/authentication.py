@@ -194,7 +194,7 @@ def session_policy(get_response: Callable) -> Callable:
         pending = request.session.get("account_login") or {}
         if pending.get("state", {}).get("reconnect_orcid") and (
             not settings.ORCID_TRANSITION_ENABLED
-            or timezone.now() >= settings.ORCID_TRANSITION_END
+            or timezone.now().date() > settings.ORCID_TRANSITION_END
         ):
             from allauth.account.internal.stagekit import clear_login
 

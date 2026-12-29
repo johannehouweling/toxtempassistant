@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import IntegrityError, transaction
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Count, F, Q, QuerySet, Sum
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -51,6 +51,7 @@ from toxtempass.models import (
 logger = logging.getLogger(__name__)
 
 EMAIL_CONFIRMATION = "email_confirmation"
+TRANSITION = "orcid_transition_381"
 BETA_APPROVED = "beta_approved"
 PASSWORD_CHANGED = "password_changed"  # noqa: S105 - an email kind, not a secret
 WORKSPACE_ADDED = "workspace_added"
@@ -96,6 +97,7 @@ KINDS: dict[str, EmailKind] = {
     kind.key: kind
     for kind in (
         EmailKind(EMAIL_CONFIRMATION, "toxtempass/email/email_confirmation"),
+        EmailKind(TRANSITION, "toxtempass/email/transition"),
         EmailKind(BETA_APPROVED, "toxtempass/email/beta_approved_email"),
         EmailKind(PASSWORD_CHANGED, "toxtempass/email/password_changed"),
         EmailKind(
@@ -286,6 +288,16 @@ def _skip_reason(spec: EmailKind, user: Person | None) -> str:
     return ""
 
 
+def _dispatchable(now: datetime) -> QuerySet[EmailLog]:
+    """Hold campaign retries while paused, but allow expired rows to be retired."""
+    rows = EmailLog.objects.filter(status=EmailLog.Status.PENDING)
+    if not settings.ORCID_CAMPAIGN_ENABLED and (
+        now.date() <= settings.ORCID_TRANSITION_END
+    ):
+        return rows.exclude(kind=TRANSITION)
+    return rows
+
+
 def deliver(log_ids: list[int]) -> bool:
     """Send one email built from the given pending rows. Returns whether it went out.
 
@@ -295,10 +307,11 @@ def deliver(log_ids: list[int]) -> bool:
     merged.
     """
     now = timezone.now()
+    candidates = _dispatchable(now)
     claimed = [
         pk
         for pk in log_ids
-        if EmailLog.objects.filter(pk=pk, status=EmailLog.Status.PENDING).update(
+        if candidates.filter(pk=pk).update(
             status=EmailLog.Status.SENDING, updated_at=now
         )
     ]
@@ -795,7 +808,15 @@ def _build_failure_alert(logs: list[EmailLog]) -> _Built:
     )
 
 
+def _transition_email(logs: list[EmailLog]) -> _Built | str:
+    """Build #381 mail only for a pending transition row."""
+    from .transition_campaign import build
+
+    return build(logs[0])
+
+
 _BUILDERS: dict[str, Callable[[list[EmailLog]], _Built | str]] = {
+    TRANSITION: _transition_email,
     EMAIL_CONFIRMATION: _build_email_confirmation,
     BETA_APPROVED: _build_beta_approved,
     PASSWORD_CHANGED: _build_password_changed,
@@ -1073,6 +1094,7 @@ def run_email_jobs(now: datetime | None = None) -> None:
     now = now or timezone.now()
     steps = (
         _release_stuck_sends,
+        _schedule_transition,
         _send_due_emails,
         _queue_beta_digest,
         _queue_cost_alert,
@@ -1086,6 +1108,14 @@ def run_email_jobs(now: datetime | None = None) -> None:
             logger.exception("Email job step %s failed", step.__name__)
 
 
+def _schedule_transition(now: datetime) -> None:
+    """Use the shared dispatcher; never persist a temporary task import (#381)."""
+    if settings.ORCID_CAMPAIGN_ENABLED and settings.ORCID_TRANSITION_ENABLED:
+        from .transition_campaign import schedule
+
+        schedule(now)
+
+
 def _release_stuck_sends(now: datetime) -> None:
     """Put back rows whose send was claimed but never finished (a crashed worker)."""
     stuck_before = now - timedelta(minutes=config._email_stuck_sending_minutes)
@@ -1096,7 +1126,7 @@ def _release_stuck_sends(now: datetime) -> None:
 
 def _send_due_emails(now: datetime) -> None:
     """Send every pending email that is due, grouping what should go out together."""
-    rows = EmailLog.objects.filter(status=EmailLog.Status.PENDING).order_by("created_at")
+    rows = _dispatchable(now).order_by("created_at")
     groups: dict[tuple, list[dict]] = {}
     for row in rows.values("pk", "kind", "user_id", "send_after", "created_at"):
         spec = KINDS.get(row["kind"])

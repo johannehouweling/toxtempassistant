@@ -19,7 +19,7 @@ def available() -> bool:
     """Give the cutoff precedence over the rollout switch."""
     return (
         settings.ORCID_TRANSITION_ENABLED
-        and timezone.now() < settings.ORCID_TRANSITION_END
+        and timezone.now().date() <= settings.ORCID_TRANSITION_END
     )
 
 

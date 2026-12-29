@@ -205,7 +205,7 @@ def test_unconfirmed_legacy_researcher_gets_support_instructions(
     client, settings, mailoutbox
 ):
     settings.ORCID_TRANSITION_ENABLED = True
-    settings.ORCID_TRANSITION_END = timezone.now() + timedelta(days=1)
+    settings.ORCID_TRANSITION_END = timezone.now().date()
     person = PersonFactory(
         orcid_id=ORCID, legacy_orcid_pending=ORCID, email_confirmed_at=None
     )
@@ -263,7 +263,7 @@ def test_transition_completes_only_after_mfa(client, settings):
         email="legacy@example.org", orcid_id=ORCID, legacy_orcid_pending=ORCID
     )
     settings.ORCID_TRANSITION_ENABLED = True
-    settings.ORCID_TRANSITION_END = timezone.now() + timedelta(days=1)
+    settings.ORCID_TRANSITION_END = timezone.now().date()
     secret = generate_totp_secret()
     TOTP.activate(user, secret)
     count = Person.objects.count()
@@ -315,7 +315,7 @@ def test_orcid_reconnection_requires_separate_email_proof(
         email="verified@example.org", orcid_id=ORCID, legacy_orcid_pending=ORCID
     )
     settings.ORCID_TRANSITION_ENABLED = True
-    settings.ORCID_TRANSITION_END = timezone.now() + timedelta(days=1)
+    settings.ORCID_TRANSITION_END = timezone.now().date()
     result = _orcid_callback(client)
     assert result.url == reverse("account_confirm_login_code")
     assert not user.socialaccount_set.exists()
@@ -324,7 +324,7 @@ def test_orcid_reconnection_requires_separate_email_proof(
     assert "ABC123" in mailoutbox[-1].body
     assert client.get(result.url).status_code == 200
     if closed:
-        settings.ORCID_TRANSITION_END = timezone.now()
+        settings.ORCID_TRANSITION_END -= timedelta(days=1)
     client.post(result.url, {"code": "ABC123"})
     assert user.socialaccount_set.filter(uid=ORCID).exists() is not closed
     assert ("_auth_user_id" in client.session) is not closed

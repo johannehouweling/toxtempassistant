@@ -1,0 +1,2 @@
+{% extends "toxtempass/email/base.txt" %}
+{% block content %}{% autoescape off %}{% include "toxtempass/email/transition_body.txt" %}{% endautoescape %}{% endblock %}

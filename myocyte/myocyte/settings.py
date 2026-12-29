@@ -12,7 +12,7 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 import logging
 import os
 import sys
-from datetime import datetime
+from datetime import date
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -281,11 +281,11 @@ SOCIALACCOUNT_ADAPTER = "toxtempass.authentication.OrcidAdapter"
 ORCID_TRANSITION_ENABLED = (
     os.getenv("ORCID_TRANSITION_ENABLED", "false").lower() == "true"
 )
-ORCID_TRANSITION_END = datetime.fromisoformat(
-    os.getenv("ORCID_TRANSITION_END", "2027-04-19T00:00:00+02:00")
-)
-if ORCID_TRANSITION_END.tzinfo is None:
-    raise ImproperlyConfigured("ORCID_TRANSITION_END must include a timezone offset")
+ORCID_TRANSITION_END = date.fromisoformat(os.getenv("ORCID_TRANSITION_END", "2027-04-18"))
+ORCID_CAMPAIGN_ENABLED = os.getenv("ORCID_CAMPAIGN_ENABLED", "false").lower() == "true"
+ORCID_CAMPAIGN_SUPPORT = os.getenv("ORCID_CAMPAIGN_SUPPORT", "").strip()
+if ORCID_CAMPAIGN_ENABLED and not (ORCID_CAMPAIGN_SUPPORT and SITE_URL):
+    raise ImproperlyConfigured("Campaign requires ORCID_CAMPAIGN_SUPPORT and SITE_URL")
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_REAUTHENTICATION_TIMEOUT = 900

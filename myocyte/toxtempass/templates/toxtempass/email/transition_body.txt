@@ -1,0 +1,17 @@
+Hello{% if user.first_name %} {{ user.first_name }}{% endif %},
+
+{% if launch %}Recent cyberattacks affecting research institutions and their service providers have prompted us to take extra precautions. These changes are not a response to a cybersecurity incident on ToxTempAssistant’s infrastructure.
+
+We now enforce HTTPS and require secure connections for sign-in cookies. Verified email addresses are required so we can confirm account ownership and help you recover access. Your ToxTemps, workspaces and permissions are unchanged. You don’t need a new account.
+
+{% endif %}{% if confirm_url %}Confirm your email address{% if needs_orcid %} first{% endif %}. This link works for {{ valid_days }} days:
+{{ confirm_url }}
+
+{% endif %}{% if needs_orcid %}Reconnect ORCID by {{ last_day|date:"j F Y" }} to keep signing in with it. Choose Sign in with ORCID, authorize on ORCID and enter the one-time code sent separately to your registered address. You won’t need your ToxTempAssistant password for this transition.
+{{ signin_url }}
+
+After the deadline you can reconnect ORCID from Account after signing in another way.
+
+{% endif %}{% if launch %}{% if mfa %}Thank you for enabling multi-factor authentication (MFA).{% else %}We recommend multi-factor authentication (MFA) so a password alone isn’t enough. Open Account → Security, connect a free authenticator app and save your recovery codes separately.{% endif %}
+
+{% endif %}We’ll never ask you to email passwords, verification codes or recovery codes. If you need help or can’t access your registered email, contact {{ support }}.

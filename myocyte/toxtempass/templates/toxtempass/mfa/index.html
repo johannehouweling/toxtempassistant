@@ -28,6 +28,7 @@
     <p>Connected to {{ user.orcid_id }}. Manage this connection in the Account menu.</p>
   {% elif user.orcid_id %}
     <p>Your profile lists {{ user.orcid_id }}, but it isn’t connected for sign-in.</p>
+    {% if transition_last_day %}<p>Reconnect by {{ transition_last_day|date:"j F Y" }} to keep using ORCID for sign-in.</p>{% endif %}
     <a class="btn-sm btn-outline theme-secondary" href="{% url 'orcid_login' %}">Reconnect ORCID</a>
   {% else %}
     <a class="btn-sm btn-outline theme-secondary" href="{% url 'orcid_login' %}">Connect ORCID</a>

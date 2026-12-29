@@ -1,0 +1,8 @@
+{% extends "toxtempass/email/base.html" %}
+{% block title %}Account security{% endblock %}
+{% block heading %}{% if launch %}ToxTempAssistant security update{% else %}Account verification reminder{% endif %}{% endblock %}
+{% block content %}
+{% filter linebreaks %}{% include "toxtempass/email/transition_body.txt" %}{% endfilter %}
+{% if confirm_url %}<p><a href="{{ confirm_url }}">Confirm my email address</a></p>{% endif %}
+{% if needs_orcid %}<p><a href="{{ signin_url }}">Sign in to reconnect ORCID</a></p>{% endif %}
+{% endblock %}
