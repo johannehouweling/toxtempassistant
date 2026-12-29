@@ -21,7 +21,9 @@
     .subject { font-size:17px; padding:18px 22px; border-bottom:1px solid #d6dfeb; overflow-wrap:anywhere }
     small { display:block; font-size:14px; color:#52647a; margin-top:5px }
     .stage { background:#e5ecf5; padding:16px 0 }
-    iframe { display:block; margin:auto; width:100%; border:0; background:white }
+    iframe { display:block; margin:auto; width:100%; max-width:800px; height:75vh; border:0; background:white }
+    main.mobile iframe { max-width:375px }
+    main.plain .stage, main:not(.plain) pre { display:none }
     pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:20px; margin:auto; max-width:76ch; font:16px/1.6 system-ui,sans-serif }
     [hidden] { display:none }
   </style>
@@ -39,39 +41,29 @@
       <button aria-pressed="true">Desktop</button><button aria-pressed="false">Mobile</button><button aria-pressed="false">Plain text</button>
     </div>
   </div>
-  <article>
-    <div class="subject"><strong id="subject" aria-live="polite"></strong><small>To: Robin Lee &lt;robin@example.org&gt;</small></div>
-    <div class="stage"><iframe sandbox title="Rendered email"></iframe></div>
-    <pre hidden></pre>
+  {% for item in examples %}
+  <article{% if not forloop.first %} hidden{% endif %}>
+    <div class="subject"><strong>{{ item.subject|force_escape }}</strong><small>To: Robin Lee &lt;robin@example.org&gt;</small></div>
+    <div class="stage"><iframe sandbox loading="lazy" title="{{ item.label }}" srcdoc="{{ item.html|force_escape }}"></iframe></div>
+    <pre>{{ item.text|force_escape }}</pre>
   </article>
+  {% endfor %}
 </main>
-{{ examples|json_script:'samples' }}
 <script>
-  const samples = JSON.parse(document.querySelector('#samples').textContent);
+  const gallery = document.querySelector('main');
+  const samples = gallery.querySelectorAll('article');
   const picker = document.querySelector('#example');
   const modes = document.querySelectorAll('.modes button');
-  const frame = document.querySelector('iframe');
-  const plain = document.querySelector('pre');
-  function show(mode) {
-    const item = samples[picker.value];
-    document.querySelector('#subject').textContent = item.subject;
-    modes.forEach((button, i) => button.setAttribute('aria-pressed', i === mode));
-    plain.hidden = mode !== 2;
-    plain.textContent = item.text.trim();
-    frame.parentElement.hidden = !plain.hidden;
-    frame.style.maxWidth = mode === 1 ? '375px' : '800px';
-    frame.style.height = '75vh';
-    const doc = new DOMParser().parseFromString(item.html, 'text/html');
-    doc.querySelectorAll('a').forEach(a => {
-      const style = a.getAttribute('style') || '';
-      a.removeAttribute('href');
-      if (!style.includes('text-decoration')) a.style.textDecoration = 'underline';
-    });
-    frame.srcdoc = '<!doctype html>' + doc.documentElement.outerHTML;
+  function showExample() {
+    samples.forEach((item, i) => item.hidden = i !== picker.selectedIndex);
   }
-  modes.forEach((button, i) => button.addEventListener('click', () => show(i)));
-  picker.addEventListener('change', () => show([...modes].findIndex(b => b.getAttribute('aria-pressed') === 'true')));
-  show(0);
+  modes.forEach((button, mode) => button.addEventListener('click', () => {
+    modes.forEach((button, i) => button.setAttribute('aria-pressed', i === mode));
+    gallery.classList.toggle('mobile', mode === 1);
+    gallery.classList.toggle('plain', mode === 2);
+  }));
+  picker.addEventListener('change', showExample);
+  showExample();
 </script>
 </body>
 </html>

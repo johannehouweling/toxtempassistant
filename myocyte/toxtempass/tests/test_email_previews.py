@@ -1,6 +1,7 @@
 """Staff email samples must not send mail or use live recipients."""
 
 import pytest
+from bs4 import BeautifulSoup
 from django.urls import reverse
 
 from toxtempass.models import EmailLog
@@ -24,6 +25,13 @@ def test_staff_can_preview_without_delivery(client, mailoutbox):
     assert response.status_code == 200
     messages = response.context["examples"]
     assert len(messages) == 18
+    gallery = BeautifulSoup(response.content, "html.parser")
+    frames = gallery.select("iframe[sandbox][srcdoc]")
+    assert len(frames) == len(messages)
+    for frame in frames:
+        assert not frame["sandbox"]
+        document = BeautifulSoup(frame["srcdoc"], "html.parser")
+        assert document.h1 and not document.select("a[href]")
     for item in messages:
         assert item["subject"].startswith("[ToxTempAssistant] ")
         assert "<html" in item["html"] and item["text"].strip()

@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from allauth.account.adapter import get_adapter
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpRequest, HttpResponse
@@ -38,15 +39,20 @@ def examples() -> list[dict]:
     }
     items = []
 
-    def add(
-        group: str, label: str, template: str, subject: str, context: dict
-    ) -> None:
+    def add(group: str, label: str, template: str, subject: str, context: dict) -> None:
+        document = BeautifulSoup(
+            render_to_string(template + ".html", context), "html.parser"
+        )
+        for link in document.select("a[href]"):
+            del link["href"]
+            if "text-decoration" not in link.get("style", ""):
+                link["style"] = link.get("style", "") + ";text-decoration:underline"
         items.append(
             dict(
                 group=group,
                 label=label,
                 subject=subject,
-                html=render_to_string(template + ".html", context),
+                html=str(document),
                 text=render_to_string(template + ".txt", context),
             )
         )
