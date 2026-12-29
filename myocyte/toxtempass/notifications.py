@@ -345,7 +345,12 @@ def deliver(log_ids: list[int]) -> bool:
         _mark(included, EmailLog.Status.SKIPPED, "No recipient address")
         return False
 
-    subject = _one_line(f"{settings.EMAIL_SUBJECT_PREFIX}{built.subject}")[:255]
+    prefix = (
+        utilities.account_mail_prefix()
+        if spec.key == TRANSITION
+        else settings.EMAIL_SUBJECT_PREFIX
+    )
+    subject = _one_line(f"{prefix}{built.subject}")[:255]
     try:
         _render(spec, primary.user, subject, built.context, recipients).send()
     except Exception as exc:

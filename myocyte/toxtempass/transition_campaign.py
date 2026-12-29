@@ -124,7 +124,22 @@ def build(log: EmailLog) -> notifications._Built | str:
         return "No outstanding campaign actions for this address"
     if _overlap().filter(user=user).exclude(pk=log.pk).exists():
         return "Another account reminder or confirmation takes priority"
+    task = {
+        "both": "confirm your email and reconnect ORCID",
+        "email": "confirm your email address",
+        "orcid": "reconnect ORCID for sign-in",
+    }[action]
+    heading = {
+        0: f"Please {task}",
+        30: f"A friendly reminder to {task}",
+        60: f"Please {task} before the ORCID deadline"
+        if action != "email"
+        else "Reminder: please confirm your email address",
+        83: f"Final reminder: {task}",
+    }[wave]
     context = {
+        "heading": heading,
+        "wave": wave,
         "launch": wave == 0,
         "needs_orcid": action in {"both", "orcid"},
         "last_day": config._orcid_transition_end,
@@ -138,11 +153,4 @@ def build(log: EmailLog) -> notifications._Built | str:
             confirm_url=utilities.absolute_url(reverse("confirm_email", args=[token])),
             valid_days=config._email_confirmation_valid_days,
         )
-    return notifications._Built(
-        subject="ToxTempAssistant security update: what you need to do"
-        if wave == 0
-        else "Final ORCID reconnection reminder"
-        if wave == 83
-        else "Account verification reminder",
-        context=context,
-    )
+    return notifications._Built(subject=heading, context=context)

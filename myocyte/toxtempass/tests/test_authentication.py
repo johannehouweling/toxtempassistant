@@ -318,9 +318,36 @@ def test_transition_completes_only_after_mfa(client, monkeypatch):
     assert _orcid_callback(client).url == reverse("mfa_authenticate")
 
 
-def test_unverified_returning_login_requires_email_proof(client, mailoutbox):
+@pytest.mark.parametrize(
+    "template",
+    [
+        "mfa/email/totp_activated",
+        "mfa/email/totp_deactivated",
+        "mfa/email/recovery_codes_generated",
+        "socialaccount/email/account_connected",
+        "socialaccount/email/account_disconnected",
+    ],
+)
+def test_security_notices_have_branded_html_and_text(template, settings):
+    from allauth.account.adapter import get_adapter
+
+    settings.SITE_URL = "https://example.org"
+    notice = get_adapter().render_mail(
+        template,
+        "test@example.org",
+        {"user_agent": "<browser>", "provider": "ORCID", "ip": "192.0.2.1"},
+    )
+    assert notice.subject.startswith("[example.org] ")
+    assert "192.0.2.1" in notice.body
+    html = notice.alternatives[0].content
+    assert "The ToxTempAssistant team" in html
+    assert "192.0.2.1" in html and "&lt;browser&gt;" in html
+
+
+def test_unverified_returning_login_requires_email_proof(client, mailoutbox, settings):
     from unittest.mock import patch
 
+    settings.SITE_URL = "https://example.org"
     user = PersonFactory(email="waiting@example.org", email_confirmed_at=None)
     user.set_password("Example password 207!")
     user.save()
@@ -335,6 +362,9 @@ def test_unverified_returning_login_requires_email_proof(client, mailoutbox):
     assert response.json()["redirect_url"] == reverse("account_confirm_login_code")
     assert "_auth_user_id" not in client.session
     assert mailoutbox[-1].to == [user.email]
+    assert mailoutbox[-1].subject == "[example.org] Sign-In Code"
+    assert "ABC123" in mailoutbox[-1].body
+    assert "ABC123" in mailoutbox[-1].alternatives[0].content
     page = client.get(reverse("account_confirm_login_code"))
     assert b'data-bs-length="8" data-bs-type="alphanumeric"' in page.content
     assert b'inputmode="text"' in page.content

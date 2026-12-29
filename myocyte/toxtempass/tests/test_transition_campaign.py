@@ -45,6 +45,13 @@ def test_preview_and_launch(campaign, mailoutbox):
     for _ in range(2):
         notifications.run_email_jobs()
     assert [mail.to for mail in mailoutbox] == [[campaign.email]]
+    assert (
+        mailoutbox[0].subject
+        == "[example.org] Please confirm your email and reconnect ORCID"
+    )
+    html = mailoutbox[0].alternatives[0].content
+    assert html.count("background:#0d6efd") == 2
+    assert "<strong>Confirm your email address first</strong>" in html
     for body in (mailoutbox[0].body, mailoutbox[0].alternatives[0].content):
         assert "not a response to a cybersecurity incident" in body
         assert "Confirm your email" in body and "Reconnect ORCID" in body
@@ -76,6 +83,7 @@ def test_refresh_recipient_at_delivery(campaign, mailoutbox, remaining):
         assert row.status == EmailLog.Status.SKIPPED
         assert not schedule(timezone.now() + timedelta(days=30))
     else:
+        assert ("ORCID" in mailoutbox[0].subject) == (remaining == "orcid")
         for text in (mailoutbox[0].body, mailoutbox[0].alternatives[0].content):
             assert ("Confirm your email" in text) == (remaining == "email")
             assert ("Reconnect ORCID" in text) == (remaining == "orcid")
