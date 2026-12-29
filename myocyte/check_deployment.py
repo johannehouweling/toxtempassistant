@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import django
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.management import call_command
 from django.http import HttpRequest, HttpResponse
@@ -60,6 +61,7 @@ if __name__ == "__main__":
         CSRF_TRUSTED_ORIGINS="https://example.invalid",
         SITE_URL="https://example.invalid",
         SECRET_KEY=secrets.token_urlsafe(60),
+        MFA_ENCRYPTION_KEY=Fernet.generate_key().decode(),
     )
     with tempfile.TemporaryDirectory() as logs:
         if "errors" in settings.LOGGING["handlers"]:

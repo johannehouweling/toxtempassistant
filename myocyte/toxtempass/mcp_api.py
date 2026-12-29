@@ -73,6 +73,10 @@ def account(request: HttpRequest) -> HttpResponse:
         if action == "revoke":
             current.delete()
         elif action == "issue" and eligible(request.user):
+            from .authentication import require_recent
+
+            if challenge := require_recent(request):
+                return challenge
             duration = request.POST.get("hours", str(config._mcp_grant_hours))
             if duration not in {str(hours) for hours in choices}:
                 return JsonResponse({"error": "Invalid grant duration"}, status=400)

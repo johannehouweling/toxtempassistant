@@ -150,6 +150,8 @@ class Person(AbstractUser):
     )
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []  # Add List of fields which you want to be required
+    # #381: fixed transition cohort, not a sign-in credential.
+    legacy_orcid_pending = models.CharField(max_length=19, blank=True, default="", editable=False)
     orcid_id = models.CharField(
         max_length=19,
         blank=True,
@@ -209,6 +211,11 @@ class Person(AbstractUser):
             "(not named)'."
         ),
     )
+
+    @property
+    def orcid_connected(self) -> bool:
+        """An identifier alone is not a sign-in relationship."""
+        return self.socialaccount_set.filter(provider="orcid", uid=self.orcid_id).exists()
 
     @property
     def has_confirmed_email(self) -> bool:

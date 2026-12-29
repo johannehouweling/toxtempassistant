@@ -11,7 +11,7 @@ from django import forms
 from django.contrib.auth import logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from toxtempass import config, notifications, privacy, utilities
+from toxtempass.authentication import require_recent
 from toxtempass.forms import AccountDeletionForm, EmailChangeForm, ProfileForm
 from toxtempass.models import Person
 
@@ -114,7 +115,8 @@ def confirm_email_change(request: HttpRequest, token: str) -> HttpResponse:
         person.pending_email = ""
         person.email_confirmed_at = timezone.now()
         try:
-            person.save(update_fields=["email", "pending_email", "email_confirmed_at"])
+            with transaction.atomic():
+                person.save(update_fields=["email", "pending_email", "email_confirmed_at"])
         except IntegrityError:
             logger.info("Email change for %s lost a race for the address", person.pk)
         else:
@@ -142,6 +144,8 @@ def change_password(request: HttpRequest) -> JsonResponse:
 @require_POST
 def unlink_orcid(request: HttpRequest) -> JsonResponse:
     """Remove the ORCID iD from the account; signing in then needs the password."""
+    if challenge := require_recent(request):
+        return challenge
     user = request.user
     if user.orcid_id:
         if not user.has_usable_password():
@@ -152,8 +156,11 @@ def unlink_orcid(request: HttpRequest) -> JsonResponse:
                 },
                 status=400,
             )
-        user.orcid_id = None
-        user.save(update_fields=["orcid_id"])
+        with transaction.atomic():
+            user.socialaccount_set.filter(provider="orcid").delete()
+            user.orcid_id = None
+            user.legacy_orcid_pending = ""
+            user.save(update_fields=["orcid_id", "legacy_orcid_pending"])
     return JsonResponse({"success": True, "reload": True, "message": "ORCID unlinked."})
 
 

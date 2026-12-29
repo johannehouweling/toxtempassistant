@@ -847,6 +847,7 @@
         })
           .then((r) => r.json())
           .then((d) => {
+            if (d.reauthenticate) return window.location.assign(d.reauthenticate);
             if (!d.success) {
               showError(d.error || "Could not create the token.");
               return;

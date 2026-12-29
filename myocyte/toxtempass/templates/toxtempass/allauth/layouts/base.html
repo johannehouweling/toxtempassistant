@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Account security | ToxTempAssistant{% endblock %}
+{% block account_notices %}
+    {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+{% endblock %}
+{% block content %}{% endblock %}

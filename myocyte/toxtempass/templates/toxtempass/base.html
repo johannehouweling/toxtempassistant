@@ -185,7 +185,7 @@
 
 
         <div class="container px-5 py-7">
-            {% if user.is_authenticated and not user.has_confirmed_email %}
+            {% if user.is_authenticated and not user.email_confirmed_at %}
             <div class="alert theme-warning d-flex flex-wrap align-items-center gap-3" role="alert">
                 <i class="bi bi-envelope-exclamation"></i>
                 <span class="me-auto">
@@ -219,6 +219,7 @@
               });
             </script>
             {% endif %}
+            {% block account_notices %}{% endblock %}
             {% block content %}
             <!-- Page content goes here -->
             {% endblock %}

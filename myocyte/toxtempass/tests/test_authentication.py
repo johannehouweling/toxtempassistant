@@ -1,0 +1,246 @@
+"""Public sign-in, identity migration and session contracts."""
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from toxtempass.tests.fixtures.factories import PersonFactory, WorkspaceFactory
+
+pytestmark = pytest.mark.django_db
+ORCID = "0000-0002-1825-0097"
+
+
+def test_identity_preserves_email_evidence_not_staff_or_orcid():
+    user = PersonFactory(orcid_id=ORCID)
+    staff = PersonFactory(is_staff=True, email_confirmed_at=None)
+    assert user.emailaddress_set.get(primary=True).verified
+    assert not staff.emailaddress_set.get(primary=True).verified
+    assert not user.socialaccount_set.exists()
+
+
+def test_staff_enrollment_and_verification(client, settings):
+    settings.STAFF_MFA_REQUIRED = True
+    user = PersonFactory(is_staff=True, email_confirmed_at=None)
+    client.force_login(user)
+    assert client.get(reverse("admin:index")).url == reverse("mfa_index")
+    assert client.get(reverse("mfa_index")).status_code == 200
+    user.email_confirmed_at = timezone.now()
+    user.save(update_fields=["email_confirmed_at"])
+    assert client.get(reverse("admin:index")).url == reverse("mfa_activate_totp")
+
+
+def test_researcher_can_reconnect_from_settings(client):
+    user = PersonFactory(orcid_id=ORCID)
+    client.force_login(user)
+    assert b"Reconnect ORCID" in client.get(reverse("mfa_index")).content
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migration_preserves_existing_person_and_confirmation():
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    person = PersonFactory(orcid_id=ORCID)
+    workspace = WorkspaceFactory(owner=person)
+    person.emailaddress_set.all().delete()
+    MigrationExecutor(connection).migrate([("toxtempass", "0056_mcp_sync_batches")])
+    MigrationExecutor(connection).migrate([("toxtempass", "0057_account_emails")])
+    person.refresh_from_db()
+    workspace.refresh_from_db()
+    assert person.legacy_orcid_pending == ORCID
+    assert person.emailaddress_set.get(primary=True).verified
+    assert workspace.owner_id == person.pk
+    assert not person.socialaccount_set.exists()
+
+
+@pytest.mark.parametrize(
+    "role,hours",
+    [("researcher", 168), ("owner", 24), ("admin", 24), ("staff", 12), ("superuser", 8)],
+)
+def test_role_session_limit(client, role, hours):
+    user = PersonFactory(
+        is_staff=role in ("staff", "superuser"), is_superuser=role == "superuser"
+    )
+    if role == "owner":
+        WorkspaceFactory(owner=user)
+    if role == "admin":
+        WorkspaceFactory().memberships.create(user=user, role="admin")
+    client.force_login(user)
+    assert 0 <= hours * 3600 - client.session.get_expiry_age() < 10
+
+
+def test_password_signin_waits_for_mfa(client):
+    from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret
+
+    user = PersonFactory()
+    user.set_password("Example password 207!")
+    user.save()
+    secret = generate_totp_secret()
+    totp = TOTP.activate(user, secret)
+    assert totp.instance.data["secret"] != secret
+    result = client.post(
+        reverse("login"), {"username": user.email, "password": "Example password 207!"}
+    )
+    assert result.json()["redirect_url"] == reverse("mfa_authenticate")
+    assert "_auth_user_id" not in client.session
+    assert client.get(reverse("mfa_authenticate")).status_code == 200
+    from allauth.mfa.totp.internal.auth import (
+        format_hotp_value,
+        hotp_value,
+        yield_hotp_counters_from_time,
+    )
+
+    code = format_hotp_value(hotp_value(secret, next(yield_hotp_counters_from_time())))
+    assert client.post(reverse("mfa_authenticate"), {"code": code}).status_code == 302
+    assert client.session["_auth_user_id"] == str(user.pk)
+
+
+def _orcid_callback(client):
+    from unittest.mock import patch
+    from urllib.parse import parse_qs, urlparse
+
+    assert client.get(reverse("orcid_login")).status_code == 200
+    start = client.post(reverse("orcid_login"))
+    state = parse_qs(urlparse(start.url).query)["state"][0]
+    with (
+        patch(
+            "allauth.account.adapter.DefaultAccountAdapter.generate_login_code",
+            return_value="ABC123",
+        ),
+        patch(
+            "allauth.socialaccount.providers.oauth2.client.OAuth2Client.get_access_token",
+            return_value={"access_token": "mock", "orcid": ORCID},
+        ),
+        patch("requests.Session.get") as profile,
+    ):
+        profile.return_value.json.return_value = {"orcid-identifier": {"path": ORCID}}
+        result = client.get(reverse("orcid_callback"), {"state": state, "code": "mock"})
+    return result
+
+
+def test_established_orcid_works_without_transition(client, settings):
+    settings.ORCID_TRANSITION_ENABLED = False
+    user = PersonFactory(orcid_id=ORCID)
+    assert _orcid_callback(client).status_code == 403
+    client.force_login(user)
+    assert _orcid_callback(client).url == reverse("overview")
+    client.logout()
+    assert _orcid_callback(client).url == reverse("overview")
+    assert client.session["_auth_user_id"] == str(user.pk)
+
+
+def test_new_orcid_signup_uses_existing_registration_form(client):
+    result = _orcid_callback(client)
+    assert result.url == reverse("orcid_signup")
+    assert ORCID.encode() in client.get(result.url).content
+    assert "_auth_user_id" not in client.session
+
+
+def test_unverified_returning_login_requires_email_proof(client, mailoutbox):
+    from unittest.mock import patch
+
+    user = PersonFactory(email="waiting@example.org", email_confirmed_at=None)
+    user.set_password("Example password 207!")
+    user.save()
+    with patch(
+        "allauth.account.adapter.DefaultAccountAdapter.generate_login_code",
+        return_value="ABC123",
+    ):
+        response = client.post(
+            reverse("login"),
+            {"username": user.email, "password": "Example password 207!"},
+        )
+    assert response.json()["redirect_url"] == reverse("account_confirm_login_code")
+    assert "_auth_user_id" not in client.session
+    assert mailoutbox[-1].to == [user.email]
+    client.post(reverse("account_confirm_login_code"), {"code": "ABC123"})
+    user.refresh_from_db()
+    assert user.email_confirmed_at and user.emailaddress_set.get(primary=True).verified
+    assert client.session["_auth_user_id"] == str(user.pk)
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_orcid_reconnection_requires_separate_email_proof(
+    client, settings, mailoutbox, closed
+):
+    from datetime import timedelta
+
+    user = PersonFactory(
+        email="verified@example.org", orcid_id=ORCID, legacy_orcid_pending=ORCID
+    )
+    settings.ORCID_TRANSITION_ENABLED = True
+    settings.ORCID_TRANSITION_END = timezone.now() + timedelta(days=1)
+    result = _orcid_callback(client)
+    assert result.url == reverse("account_confirm_login_code")
+    assert not user.socialaccount_set.exists()
+    assert "_auth_user_id" not in client.session
+    assert mailoutbox[-1].to == [user.email]
+    assert "ABC123" in mailoutbox[-1].body
+    assert client.get(result.url).status_code == 200
+    if closed:
+        settings.ORCID_TRANSITION_END = timezone.now()
+    client.post(result.url, {"code": "ABC123"})
+    assert user.socialaccount_set.filter(uid=ORCID).exists() is not closed
+    assert ("_auth_user_id" in client.session) is not closed
+
+
+def test_security_settings_and_admin_login(client):
+    assert client.get(reverse("admin:login")).url.startswith("/login/")
+    user = PersonFactory(email="reauth@example.org")
+    user.set_password("Example password 207!")
+    user.save()
+    client.force_login(user)
+    for name in ("mfa_index", "usersessions_list", "account_reauthenticate"):
+        assert client.get(reverse(name)).status_code == 200
+    client.post(reverse("account_reauthenticate"), {"password": "Example password 207!"})
+    assert client.get(reverse("mfa_activate_totp")).status_code == 200
+    from allauth.mfa.totp.internal.auth import (
+        format_hotp_value,
+        hotp_value,
+        yield_hotp_counters_from_time,
+    )
+
+    secret = client.session["mfa.totp.secret"]
+    code = format_hotp_value(hotp_value(secret, next(yield_hotp_counters_from_time())))
+    result = client.post(reverse("mfa_activate_totp"), {"code": code})
+    assert result.url == reverse("mfa_view_recovery_codes")
+    assert client.get(result.url).status_code == 200
+    assert user.authenticator_set.filter(type="recovery_codes").exists()
+
+
+def test_stale_session_needs_reauthentication_for_unlink(client):
+    user = PersonFactory(orcid_id=ORCID)
+    client.force_login(user)
+    session = client.session
+    session["tta_login_at"] = "2020-01-01T00:00:00+00:00"
+    session.save()
+    assert client.post(reverse("account_unlink_orcid")).status_code == 302
+    user.refresh_from_db()
+    assert user.orcid_id == ORCID
+
+
+def test_recent_authentication_required_before_sensitive_writes(client):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    user = PersonFactory(orcid_id=ORCID)
+    user.set_password("Example password 207!")
+    user.save()
+    user.socialaccount_set.create(provider="orcid", uid=ORCID)
+    workspace = WorkspaceFactory(owner=user)
+    client.force_login(user)
+    session = client.session
+    session["tta_login_at"] = (timezone.now() - timedelta(minutes=16)).isoformat()
+    session.save()
+    for url, payload in [
+        (reverse("account_unlink_orcid"), {}),
+        (reverse("mcp_account"), {"action": "issue"}),
+        (reverse("workspace_token_create", args=[workspace.pk]), {"name": "Demo"}),
+    ]:
+        response = client.post(url, payload)
+        assert response.status_code == 401
+        assert response.json()["reauthenticate"]
+    client.post(reverse("account_reauthenticate"), {"password": "Example password 207!"})
+    assert client.post(reverse("account_unlink_orcid")).json()["success"]
+    assert not user.socialaccount_set.exists()
