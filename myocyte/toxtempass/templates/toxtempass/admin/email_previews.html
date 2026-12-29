@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email previews · ToxTempAssistant</title>
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; background:#f6f8fb; color:#162c47; font:15px/1.5 system-ui,sans-serif }
+    header { background:#142b47; color:white; padding:14px 4vw; font-weight:650 }
+    header a { color:inherit; float:right; font-weight:400 }
+    main { width:min(1080px,94%); margin:24px auto }
+    h1 { font-size:26px; margin:0 }
+    p { color:#52647a; margin:4px 0 18px }
+    .toolbar, .modes { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+    .toolbar { justify-content:space-between; margin-bottom:18px }
+    select,button { font:inherit; background:white; border:1px solid #b9c9dc; border-radius:7px; padding:9px; color:inherit; max-width:100% }
+    button { cursor:pointer }
+    button[aria-pressed=true] { color:white; background:#1257bd; border-color:#1257bd }
+    article { background:white; border:1px solid #d6dfeb; border-radius:12px; overflow:hidden }
+    .subject { font-size:17px; padding:18px 22px; border-bottom:1px solid #d6dfeb; overflow-wrap:anywhere }
+    small { display:block; font-size:14px; color:#52647a; margin-top:5px }
+    .stage { background:#e5ecf5; padding:16px 0 }
+    iframe { display:block; margin:auto; width:100%; border:0; background:white }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:20px; margin:auto; max-width:76ch; font:16px/1.6 system-ui,sans-serif }
+    [hidden] { display:none }
+  </style>
+</head>
+<body>
+<header>{% if request %}<a href="{% url 'overview' %}">Back to my ToxTemps</a>{% endif %}ToxTempAssistant</header>
+<main>
+  <h1>Email previews</h1>
+  <p>Fictional recipient · Links disabled · No messages are sent</p>
+  <div class="toolbar">
+    <select id="example" aria-label="Choose an email example">
+      {% for item in examples %}<option value="{{ forloop.counter0 }}">{{ item.group }} — {{ item.label }}</option>{% endfor %}
+    </select>
+    <div class="modes" role="group" aria-label="Preview format">
+      <button aria-pressed="true">Desktop</button><button aria-pressed="false">Mobile</button><button aria-pressed="false">Plain text</button>
+    </div>
+  </div>
+  <article>
+    <div class="subject"><strong id="subject" aria-live="polite"></strong><small>To: Robin Lee &lt;robin@example.org&gt;</small></div>
+    <div class="stage"><iframe sandbox title="Rendered email"></iframe></div>
+    <pre hidden></pre>
+  </article>
+</main>
+{{ examples|json_script:'samples' }}
+<script>
+  const samples = JSON.parse(document.querySelector('#samples').textContent);
+  const picker = document.querySelector('#example');
+  const modes = document.querySelectorAll('.modes button');
+  const frame = document.querySelector('iframe');
+  const plain = document.querySelector('pre');
+  function show(mode) {
+    const item = samples[picker.value];
+    document.querySelector('#subject').textContent = item.subject;
+    modes.forEach((button, i) => button.setAttribute('aria-pressed', i === mode));
+    plain.hidden = mode !== 2;
+    plain.textContent = item.text.trim();
+    frame.parentElement.hidden = !plain.hidden;
+    frame.style.maxWidth = mode === 1 ? '375px' : '800px';
+    frame.style.height = '75vh';
+    const doc = new DOMParser().parseFromString(item.html, 'text/html');
+    doc.querySelectorAll('a').forEach(a => {
+      const style = a.getAttribute('style') || '';
+      a.removeAttribute('href');
+      if (!style.includes('text-decoration')) a.style.textDecoration = 'underline';
+    });
+    frame.srcdoc = '<!doctype html>' + doc.documentElement.outerHTML;
+  }
+  modes.forEach((button, i) => button.addEventListener('click', () => show(i)));
+  picker.addEventListener('change', () => show([...modes].findIndex(b => b.getAttribute('aria-pressed') === 'true')));
+  show(0);
+</script>
+</body>
+</html>

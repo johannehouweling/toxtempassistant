@@ -28,7 +28,7 @@ from django.contrib.auth.views import (
 )
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from toxtempass import account, api, authentication, mcp_api, seo, views
+from toxtempass import account, api, authentication, email_previews, mcp_api, seo, views
 
 from myocyte import settings
 
@@ -137,6 +137,7 @@ urlpatterns += [
     path("beta/toggle-beta/", views.toggle_beta_admitted, name="toggle_beta_admitted"),
     # Staff KPI dashboard (aggregates only — see toxtempass/stats.py)
     path("stats/", views.stats_dashboard, name="stats_dashboard"),
+    path("email-previews/", email_previews.index, name="email_previews"),
     path("stats/data.json", views.stats_data, name="stats_data"),
     path("stats/export.csv", views.stats_export_csv, name="stats_export_csv"),
     # User preferences

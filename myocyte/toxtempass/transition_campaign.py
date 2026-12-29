@@ -124,6 +124,24 @@ def build(log: EmailLog) -> notifications._Built | str:
         return "No outstanding campaign actions for this address"
     if _overlap().filter(user=user).exclude(pk=log.pk).exists():
         return "Another account reminder or confirmation takes priority"
+    delivery = {}
+    if action in {"email", "both"}:
+        token = utilities.generate_email_confirmation_token(user)
+        delivery["confirm_url"] = utilities.absolute_url(
+            reverse("confirm_email", args=[token])
+        )
+    heading, context = campaign_copy(wave, action)
+    context.update(
+        support=config._orcid_campaign_support,
+        signin_url=utilities.absolute_url(reverse("login")),
+        mfa=user.authenticator_set.filter(type="totp").exists(),
+        **delivery,
+    )
+    return notifications._Built(subject=heading, context=context)
+
+
+def campaign_copy(wave: int, action: str) -> tuple[str, dict]:
+    """Share wording and dates with the preview, without generating any links."""
     task = {
         "both": "confirm your email and reconnect ORCID",
         "email": "confirm your email address",
@@ -143,14 +161,6 @@ def build(log: EmailLog) -> notifications._Built | str:
         "launch": wave == 0,
         "needs_orcid": action in {"both", "orcid"},
         "last_day": config._orcid_transition_end,
-        "support": config._orcid_campaign_support,
-        "signin_url": utilities.absolute_url(reverse("login")),
-        "mfa": user.authenticator_set.filter(type="totp").exists(),
+        "valid_days": config._email_confirmation_valid_days,
     }
-    if action in {"email", "both"}:
-        token = utilities.generate_email_confirmation_token(user)
-        context.update(
-            confirm_url=utilities.absolute_url(reverse("confirm_email", args=[token])),
-            valid_days=config._email_confirmation_valid_days,
-        )
-    return notifications._Built(subject=heading, context=context)
+    return heading, context
