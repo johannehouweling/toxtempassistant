@@ -2,6 +2,42 @@
 
 <!-- version list -->
 
+## v4.4.0 (2026-12-29)
+
+### Features
+
+- **auth**: Add offline cutover preflight and document controlled ORCID acceptance
+  ([`38477d3`](https://github.com/johannehouweling/toxtempassistant/commit/38477d353ffcd2a100f8f999a8c0519e1a15803b))
+
+- **auth**: Coordinate verification and ORCID reminders with a shared end date
+  ([`f500640`](https://github.com/johannehouweling/toxtempassistant/commit/f500640a43166726a892c6778525cfb30ed3700d))
+
+- **auth**: Enable historical ORCID reconnection without campaign mail
+  ([`86aebd8`](https://github.com/johannehouweling/toxtempassistant/commit/86aebd830daee61738c467d4693c28bdb7c98bc1))
+
+- **auth**: Integrate allauth MFA, role-based sessions and staged ORCID reconnection
+  ([`1c6e990`](https://github.com/johannehouweling/toxtempassistant/commit/1c6e9902e51b2bc7ef67c6f3864b65b2491bf591))
+
+- **auth**: Integrate MFA and account security screens with Bootstrap 6
+  ([`1c3694e`](https://github.com/johannehouweling/toxtempassistant/commit/1c3694e40bbe724671ade540f393835cfff2c8bd))
+
+- **auth**: Require MFA for staff and superusers from first deployment
+  ([`9b4a366`](https://github.com/johannehouweling/toxtempassistant/commit/9b4a366418c91a8e262e3328ba974bdc28b9d3bb))
+
+### Refactoring
+
+- **auth**: Centralize non-secret rollout policy in Config
+  ([`d7a6a08`](https://github.com/johannehouweling/toxtempassistant/commit/d7a6a08da26f8b5405adec44bb8a3f842272b46b))
+
+### Testing
+
+- **auth**: Rehearse account migration and staged ORCID sign-in
+  ([`f708cf3`](https://github.com/johannehouweling/toxtempassistant/commit/f708cf391b1c09549ae8a2e034d94efe569d8ea4))
+
+- **auth**: Verify role deadlines, browser sign-out and staff recovery
+  ([`ba5fa8e`](https://github.com/johannehouweling/toxtempassistant/commit/ba5fa8ed4c27e74ff81bab67137bcb127b557147))
+
+
 ## v4.3.3 (2026-12-29)
 
 ### Bug Fixes
