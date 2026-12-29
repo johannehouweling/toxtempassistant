@@ -2,7 +2,9 @@ Hello{% if user.first_name %} {{ user.first_name }}{% endif %},
 
 {% if launch %}The security of your scientific work is important to us. In light of recent cyberattacks affecting the research community and its service providers, we have taken additional measures to strengthen the security of ToxTempAssistant.
 
-We’ve strengthened browser security with HTTPS and secure sign-in cookies. We now require a verified email address to help you recover access. Your ToxTemps, workspaces and permissions are unchanged. You don’t need a new account.
+We’ve made signing in more secure. We now require a verified email address to help you recover access to your account. {% if mfa %}Thanks for enabling multi-factor authentication (MFA). It adds a second layer of protection for your data.{% else %}You can also enable multi-factor authentication (MFA) to add a second layer of protection for your data.{% endif %}
+
+Your ToxTemps, workspaces and permissions are unchanged. You don’t need a new account.
 {% elif wave == 83 %}This is your last reminder about reconnecting ORCID without a ToxTempAssistant password. Your account and research will remain available after the deadline.
 {% elif wave == 60 and needs_orcid %}The option to reconnect ORCID without a ToxTempAssistant password ends on {{ last_day|date:"j F Y" }}. Here’s what’s left to do.
 {% else %}Thank you for helping us keep your ToxTempAssistant account secure. Here’s what’s left to do.
@@ -19,7 +21,7 @@ This link works for {{ valid_days }} days. If it expires, sign in with your emai
 
 After the deadline, sign in with your ToxTempAssistant email and password first. Use “Forgot your password?” if needed. Then choose Account → Security → Reconnect ORCID and authorize ToxTempAssistant on ORCID.
 
-{% endif %}{% if launch %}{% if mfa %}Thank you for enabling multi-factor authentication (MFA).{% else %}{% if html %}<strong>{% endif %}Recommended: enable multi-factor authentication (MFA){% if html %}</strong>{% endif %}
-For extra protection, open Account → Security, connect a free authenticator app and save your recovery codes separately.{% endif %}
+{% endif %}{% if launch and not mfa %}{% if html %}<strong>{% endif %}Recommended: enable MFA{% if html %}</strong>{% endif %}
+Open Account → Security, connect a free authenticator app and save your recovery codes separately.
 
 {% endif %}We’ll never ask you to email passwords, verification codes or recovery codes. If you need help or can’t access your registered email, contact {{ support }}.
