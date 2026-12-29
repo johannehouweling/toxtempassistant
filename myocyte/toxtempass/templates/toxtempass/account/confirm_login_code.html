@@ -1,0 +1,20 @@
+{% extends "allauth/layouts/base.html" %}
+{% load bs6 %}
+{% block head_title %}Check your email{% endblock %}
+{% block content %}
+<h1>Check your email</h1>
+<p>Enter the sign-in code we sent to your registered address. This is an email code, not a code from an authenticator app.</p>
+<form method="post">
+  {% csrf_token %}{{ redirect_field }}
+  {% bootstrap_form verify_form %}
+  <button class="btn-solid theme-primary" type="submit">Confirm and continue</button>
+  <button class="btn-outline theme-secondary" form="cancel-signin" type="submit">Cancel</button>
+</form>
+<p class="small mt-4">Check your spam folder if the email hasn’t arrived. If the code expires, start sign-in again.</p>
+{% if can_resend %}
+<form method="post">{% csrf_token %}{{ redirect_field }}
+  <button class="btn-sm btn-outline theme-secondary" type="submit" name="action" value="resend">Send a new code</button>
+</form>
+{% endif %}
+{% include "account/cancel_signin.html" %}
+{% endblock %}

@@ -83,7 +83,10 @@ def test_password_signin_waits_for_mfa(client):
     )
     assert result.json()["redirect_url"] == reverse("mfa_authenticate")
     assert "_auth_user_id" not in client.session
-    assert client.get(reverse("mfa_authenticate")).status_code == 200
+    challenge = client.get(reverse("mfa_authenticate"))
+    assert challenge.status_code == 200
+    assert b"unused recovery code" in challenge.content
+    assert b'form="cancel-signin"' in challenge.content
     from allauth.mfa.totp.internal.auth import (
         format_hotp_value,
         hotp_value,
@@ -193,7 +196,10 @@ def test_security_settings_and_admin_login(client):
     for name in ("mfa_index", "usersessions_list", "account_reauthenticate"):
         assert client.get(reverse(name)).status_code == 200
     client.post(reverse("account_reauthenticate"), {"password": "Example password 207!"})
-    assert client.get(reverse("mfa_activate_totp")).status_code == 200
+    setup = client.get(reverse("mfa_activate_totp"))
+    assert setup.status_code == 200
+    assert b"Enter the setup key manually" in setup.content
+    assert b'for="id_code"' in setup.content
     from allauth.mfa.totp.internal.auth import (
         format_hotp_value,
         hotp_value,
@@ -204,7 +210,11 @@ def test_security_settings_and_admin_login(client):
     code = format_hotp_value(hotp_value(secret, next(yield_hotp_counters_from_time())))
     result = client.post(reverse("mfa_activate_totp"), {"code": code})
     assert result.url == reverse("mfa_view_recovery_codes")
-    assert client.get(result.url).status_code == 200
+    first = client.get(result.url)
+    assert first.status_code == 200
+    assert b'id="recovery_codes"' in first.content
+    assert b'id="save-codes"' in first.content
+    assert b'id="recovery_codes"' not in client.get(result.url).content
     assert user.authenticator_set.filter(type="recovery_codes").exists()
 
 

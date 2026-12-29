@@ -1,0 +1,21 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Active sessions{% endblock %}
+{% block content %}
+<h1>Active sessions</h1>
+<p>These browsers are signed in to ToxTempAssistant. Signing out other browsers does not revoke desktop MCP access.</p>
+{% for session in sessions %}
+  <section class="border-top py-4">
+    <h2>{% if session.is_current %}This browser{% else %}Other browser{% endif %}</h2>
+    <p class="mb-2">Signed in <time datetime="{{ session.created_at|date:'c' }}">{{ session.created_at|date:'j M Y, H:i T' }}</time></p>
+    <details><summary>Browser and network details</summary>
+      <p class="mt-2 small">{{ session.user_agent|default:'Unknown browser' }}<br>IP address: {{ session.ip }}</p>
+    </details>
+  </section>
+{% empty %}
+  <p>No additional session information is available.</p>
+{% endfor %}
+<form action="{% if session_count > 1 %}{% url 'usersessions_list' %}{% else %}{% url 'account_logout' %}{% endif %}" method="post">
+  {% csrf_token %}
+  <button class="btn-outline theme-danger" type="submit">{% if session_count > 1 %}Sign out other browsers{% else %}Sign out of this browser{% endif %}</button>
+</form>
+{% endblock %}

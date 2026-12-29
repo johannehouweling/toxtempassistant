@@ -1,0 +1,14 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Confirm your identity{% endblock %}
+{% block content %}
+<h1>Confirm your identity</h1>
+<p>To protect your account, confirm it’s you before continuing.</p>
+{% if not request.GET.next or 'mcp=1' in request.GET.next %}
+<p class="alert theme-info">After confirming, return to the account or workspace action and try it again. No new access has been granted.</p>
+{% endif %}
+{% block reauthenticate_content %}{% endblock %}
+{% for method in reauthentication_alternatives %}
+  <a class="btn-outline theme-secondary mb-2" href="{{ method.url }}">{{ method.description }}</a>
+{% endfor %}
+<p class="mt-4"><a href="{% url 'mfa_index' %}">Cancel and return to security</a></p>
+{% endblock %}

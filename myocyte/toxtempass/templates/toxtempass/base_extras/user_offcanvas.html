@@ -111,7 +111,7 @@
             </div>
 
             {% if user.orcid_id %}
-            <div class="d-flex align-items-center gap-3 mb-3">
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
                 <a class="d-flex" href="https://orcid.org/{{ user.orcid_id }}" target="_blank" rel="noopener noreferrer" title="Open your ORCID record"><img style="height:16px" src="{% static 'toxtempass/img/ORCID-iD_icon_vector.svg' %}" alt="Open your ORCID record"></a>
                 <span>{{ user.orcid_id }}</span>
                 {% if not user.orcid_connected %}

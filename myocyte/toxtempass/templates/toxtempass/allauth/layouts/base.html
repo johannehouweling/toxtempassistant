@@ -1,6 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Account security | ToxTempAssistant{% endblock %}
-{% block account_notices %}
-    {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+{% block title %}{% block head_title %}Account security{% endblock %} | ToxTempAssistant{% endblock %}
+{% block analytics %}{% endblock %}
+{% block extra_head %}
+<meta name="robots" content="noindex,nofollow">
+<style>
+  @media (width < 36rem) {
+    header [aria-label="About"]::after { content: "About"; }
+    header [aria-label="About"] i { display: none; }
+  }
+  .security-page { max-width: 32rem; overflow-wrap: anywhere; }
+  .security-page:has(nav) { max-width: 40rem; }
+  .security-page button, .security-page a { white-space: normal; }
+  .security-page h1 { font-size: 1.55rem; margin-bottom: 1rem; }
+  .security-page h2 { font-size: 1.1rem; }
+  .security-page :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+  .security-page .form-control { font-size: 1rem; }
+  .security-page [autocomplete="one-time-code"] { font-variant-numeric: tabular-nums; letter-spacing: .12em; }
+</style>
 {% endblock %}
-{% block content %}{% endblock %}
+{% block page_body %}
+<main class="security-page mx-auto">
+  {% if user.is_authenticated %}
+    <nav class="mb-4 small" aria-label="Account navigation">
+      <a href="{% url 'overview' %}">My ToxTemps</a>
+      {% if current_url_name != 'mfa_index' %} / <a href="{% url 'mfa_index' %}">Account security</a>{% endif %}
+    </nav>
+  {% endif %}
+  <div class="card"><div class="card-body p-4 sm:p-6">
+    {% for message in messages %}<p class="{% if message.level >= 30 %}alert theme-danger{% else %}small fg-secondary{% endif %}" role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+    {% if current_url_name == 'mfa_deactivate_totp' or current_url_name == 'mfa_generate_recovery_codes' %}
+      <a href="{% url 'mfa_index' %}">Cancel and return to security</a>
+    {% endif %}
+  </div></div>
+  {% block extra_body %}{% endblock %}
+</main>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "allauth/layouts/base.html" %}
+{% load static %}
+{% block head_title %}ORCID{% endblock %}
+{% block content %}
+<h1><img width="30" height="30" src="{% static 'toxtempass/img/ORCID-iD_icon_vector.svg' %}" alt=""> {% if user.is_authenticated %}Connect ORCID{% else %}Sign in with ORCID{% endif %}</h1>
+{% if user.is_authenticated %}
+<p>You’ll connect your ORCID iD to <strong>{{ user.email }}</strong> for future sign-ins. On ORCID, check that you’re using the correct researcher account.</p>
+{% else %}
+<p>Sign in on ORCID, then return to ToxTempAssistant. If you’ve used ORCID here before, we may ask for a one-time code sent to your registered email to reconnect your account.</p>
+<p>You don’t need a new account to access your existing ToxTemps.</p>
+{% endif %}
+<form method="post">{% csrf_token %}
+  <button class="btn-solid theme-primary" type="submit">Continue to ORCID</button>
+  <a class="btn-outline theme-secondary" href="{% if user.is_authenticated %}{% url 'mfa_index' %}{% else %}{% url 'login' %}{% endif %}">Cancel</a>
+</form>
+{% endblock %}

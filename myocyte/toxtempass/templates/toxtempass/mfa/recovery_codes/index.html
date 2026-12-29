@@ -1,0 +1,46 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Recovery codes{% endblock %}
+{% block content %}
+{% if can_view_codes %}
+  <h1>Save your recovery codes</h1>
+  <p>Use one code instead of your authenticator if you lose your device. Each code works once.</p>
+  <p class="alert theme-warning">These codes are shown only once. Store them separately from your device and never share them.</p>
+  <label for="recovery_codes" class="form-label">Unused recovery codes</label>
+  <textarea class="form-control mb-4" id="recovery_codes" readonly rows="{{ unused_codes|length }}" spellcheck="false">{% for code in unused_codes %}{{ code }}{% if not forloop.last %}
+{% endif %}{% endfor %}</textarea>
+  <button type="button" id="save-codes" class="btn-outline theme-secondary mb-4" hidden>Download codes</button>
+  <form action="{% url 'mfa_index' %}" method="get">
+    <div class="form-field mb-4">
+      <input class="check" type="checkbox" id="codes_saved" required>
+      <label for="codes_saved">I’ve saved my recovery codes</label>
+    </div>
+    <button class="btn-solid theme-primary" type="submit">Finish setup</button>
+  </form>
+{% else %}
+  <h1>Recovery codes</h1>
+  <p>You have {{ unused_codes|length }} of {{ total_count }} codes left. For your privacy we can’t show the codes again.</p>
+  {% if can_generate_codes %}<a href="{% url 'mfa_generate_recovery_codes' %}" class="btn-outline theme-secondary">Generate new codes</a>{% endif %}
+{% endif %}
+{% endblock %}
+{% block extra_body %}
+{% if can_view_codes %}
+<script>
+  (() => {
+    const saved = document.getElementById('codes_saved');
+    const download = document.getElementById('save-codes');
+    download.hidden = false;
+    download.addEventListener('click', () => {
+      const contents = document.getElementById('recovery_codes').value;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([contents], {type: 'text/plain'}));
+      link.download = 'ToxTempAssistant-recovery-codes.txt';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    window.addEventListener('beforeunload', event => {
+      if (!saved.checked) { event.preventDefault(); event.returnValue = true; }
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

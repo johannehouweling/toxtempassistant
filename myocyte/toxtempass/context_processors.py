@@ -1,5 +1,6 @@
 import logging
 from typing import Dict
+from django.conf import settings
 
 from .workspace import get_workspace_list
 from django.http import HttpRequest
@@ -22,7 +23,12 @@ def current_url_name(request) -> dict:
         name = request.resolver_match.url_name or ""
     except Exception:
         name = ""
-    return {"current_url_name": name}
+    context = {"current_url_name": name}
+    if name == "mfa_index":
+        context["staff_mfa_required"] = settings.STAFF_MFA_REQUIRED and (
+            request.user.is_staff or request.user.is_superuser
+        )
+    return context
 
 
 def workspaces(request) -> Dict[str, object]:
