@@ -149,7 +149,7 @@ services:
     # raises DisallowedHost; `toxtempassistant.vhp4safety.nl` is the canonical
     # prod hostname. `/` redirects to /login (302) — passes `curl -fsS`.
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS -o /dev/null -H 'Host: toxtempassistant.vhp4safety.nl' http://127.0.0.1:8000/"]
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null -H 'Host: toxtempassistant.vhp4safety.nl' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8000/"]
       interval: 10s
       timeout: 5s
       retries: 3

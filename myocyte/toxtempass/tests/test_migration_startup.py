@@ -31,6 +31,32 @@ def test_older_install_can_migrate_after_django_q_upgrade():
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Container entrypoint uses sh")
+def test_deployment_warning_prevents_migrations(tmp_path):
+    script = Path(__file__).resolve().parents[2] / "django_startup.sh"
+    result = subprocess.run(
+        [
+            "sh",
+            "-c",
+            """
+        sleep() { :; }
+        python3() { echo "$*"; return 1; }
+        . "$1"
+        """,
+            "sh",
+            str(script),
+        ],
+        cwd=tmp_path,
+        env={"DJANGO_DEBUG": "false"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert "manage.py check --deploy --fail-level WARNING" in result.stdout
+    assert "manage.py migrate" not in result.stdout
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Container entrypoint uses sh")
 def test_migration_failure_prevents_web_start(tmp_path):
     script = Path(__file__).resolve().parents[2] / "django_startup.sh"
     result = subprocess.run(

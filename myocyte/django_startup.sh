@@ -1,6 +1,12 @@
 #!/bin/sh
 echo "Starting the django_startup.sh file"
 
+if [ "${TESTING:-false}" != "true" ]; then
+  if ! python3 manage.py check --deploy --fail-level WARNING; then
+    echo "Django deployment checks failed; refusing to migrate or start." >&2
+    exit 1
+  fi
+fi
 
 # Wait for Postgres *before* doing anything else
 if [ "$DATABASE" = "postgres" ]; then

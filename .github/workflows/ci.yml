@@ -66,6 +66,13 @@ jobs:
           # exporters and every CI run rebuilds from scratch.
           COMPOSE_BAKE: "true"
 
+      - name: Check production Django settings and HTTPS behavior
+        env:
+          ENV_FILE: .env.dummy
+          POSTGRES_HOST: postgres_test_for_django
+        run: |
+          docker compose --profile test run --rm --no-deps --entrypoint python3 djangoapp check_deployment.py
+
       - name: Test in Docker
         run: |
           echo "🔨 Starting Docker compose tests…"

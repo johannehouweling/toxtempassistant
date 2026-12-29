@@ -77,6 +77,9 @@ volumes:
 
 services:
   djangoapp:
+    environment:
+      TESTING: "false"
+      DJANGO_DEBUG: "false"
     # Replace the entire base list — drops the `./test-results` CI-only bind.
     # Requires compose v2.20+.
     volumes: !override

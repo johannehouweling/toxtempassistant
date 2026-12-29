@@ -36,10 +36,11 @@ We work with a `.env` file to store mission critical information and setups. The
 
 Modify and rename the '.env.dummy'-file to `.env` in same path as the `docker-compose.yml` with configuration data on server
 
-- `DEBUG` settitng for django should be False for production
-- `SECRET_KEY` for django, salt for pw hashes
+- `DJANGO_DEBUG=false`, `TESTING=false` and `USE_POSTGRES=true` for production. Swarm forces the first two. Use `.env.dummy` only for development and tests.
+- `SECRET_KEY`: a unique, randomly generated Django signing key of at least 50 characters, stored outside source control.
 - `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRECT` to facilitate login via ORCID (see below for details)
-- `ALLOWED_HOSTS` URI of the app, and IP address of server, potentaially also furhter aliases
+- `ALLOWED_HOSTS`: comma-separated exact hostnames (no schemes or wildcards). Include the host used by the container health check.
+- `CSRF_TRUSTED_ORIGINS`: only explicit HTTPS origins if cross-origin form submissions are needed. Set `SITE_URL` to the canonical HTTPS URL.
 - `POSTGRES_HOST` IP address of dedicated Postgres server if available, otherwise postgres_for_django to use postgres included in docker compose (obviously, the postgres server can be taken out of the docker compose if an external server is used)
 - `POSTGRES_PORT` Port of Postgres Server, usually 5432, also use 5432 for docker compose postgres
 - `POSTGRES_USER` Postgres User, default 'postgres'
@@ -47,6 +48,10 @@ Modify and rename the '.env.dummy'-file to `.env` in same path as the `docker-co
 - `POSTGRES_DB` Database name for django to use, also postgres user needs to be granted permissions to said db (see below)
 - `MINIO_ROOT_USER` MinIO *admin console* username (root/admin account).
 - `MINIO_ROOT_PASSWORD` MinIO *admin console* password (root/admin account
+
+Before deploying, verify that only the trusted reverse proxy can reach Gunicorn and that it replaces `X-Forwarded-Proto` with the original scheme. Verify HTTPS and certificate renewal before rollout. Production redirects HTTP to HTTPS and requires HTTPS for session and CSRF cookies. HSTS starts at five minutes for the application host only; Django warnings W005 and W021 are intentionally silenced because subdomains and preload require separate approval.
+
+The non-test container runs `python3 manage.py check --deploy --fail-level WARNING` before migrations. Run the same check with the intended release configuration before rollout; fix any errors or remaining warnings rather than bypassing it. For local HTTP development use Django's development server with `DJANGO_DEBUG=true`, not the production entrypoint.
 
 The easier way to spin up the server is by using our docker compose file, if you are using an external PostGres Server, it is best to remove the postgres portion and its network from the docker-file. 
 ```bash

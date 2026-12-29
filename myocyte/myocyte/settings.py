@@ -14,6 +14,7 @@ import os
 import sys
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 from dotenv import load_dotenv
 
@@ -35,7 +36,8 @@ if dotenv_path:
 else:
     env_file = PROJECT_ROOT / ".env"
     dummy_file = PROJECT_ROOT / ".env.dummy"
-    dotenv_file = env_file if env_file.exists() else dummy_file
+    development = TESTING or os.getenv("DJANGO_DEBUG", "").lower() == "true"
+    dotenv_file = dummy_file if development and not env_file.exists() else env_file
 
 if dotenv_file.exists():
     load_dotenv(dotenv_file, override=False)  # keep OS env vars as primary source
@@ -47,13 +49,11 @@ else:
 # See https://docs.djangoproject.com/en/5.1/howto/deployment/checklist/
 
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DJANGO_DEBUG = os.getenv("DJANGO_DEBUG", "true").lower()  # default to "true" if not set
-
-if DJANGO_DEBUG == "false":
-    DEBUG = False
-else:
-    DEBUG = True
+DJANGO_DEBUG = os.getenv("DJANGO_DEBUG", "false").strip().lower()
+if DJANGO_DEBUG not in {"true", "false"}:
+    raise ImproperlyConfigured("DJANGO_DEBUG must be true or false.")
+DEBUG = DJANGO_DEBUG == "true"
+if DEBUG:
     INTERNAL_IPS = ["localhost", "127.0.0.1"]
 
 # SECURITY WARNING: keep the secret key used in production secret!
@@ -64,11 +64,6 @@ if not SECRET_KEY and (DEBUG or TESTING):
 USE_POSTGRES = (
     os.getenv("USE_POSTGRES", "false").strip().lower() == "true"
 )  # default to "false" if not set
-if not USE_POSTGRES and not DEBUG:
-    _LOG.critical(
-        "USE_POSTGRES is not set to true, but DEBUG is false."
-        " This is not a valid  production configuration."
-    )
 
 ALLOWED_HOSTS = (
     os.getenv("ALLOWED_HOSTS").split(",") if os.getenv("ALLOWED_HOSTS") else []
@@ -85,6 +80,30 @@ CSRF_TRUSTED_ORIGINS = (
 
 # Base URL for links in emails, which are often built outside a request.
 SITE_URL = os.getenv("SITE_URL", "").strip().rstrip("/")
+
+if not (DEBUG or TESTING):
+    if not USE_POSTGRES:
+        raise ImproperlyConfigured("Production requires USE_POSTGRES=true.")
+    if not SECRET_KEY:
+        raise ImproperlyConfigured("Production requires SECRET_KEY.")
+    ALLOWED_HOSTS = [host.strip() for host in ALLOWED_HOSTS]
+    CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in CSRF_TRUSTED_ORIGINS]
+    if not ALLOWED_HOSTS or any(
+        not host or "*" in host or host.startswith(".") or "/" in host
+        for host in ALLOWED_HOSTS
+    ):
+        raise ImproperlyConfigured("Production requires explicit ALLOWED_HOSTS.")
+    if any(
+        not origin.startswith("https://") or "*" in origin
+        for origin in CSRF_TRUSTED_ORIGINS
+    ):
+        raise ImproperlyConfigured("Use explicit HTTPS CSRF_TRUSTED_ORIGINS.")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 300
+    # Host-only rollout. Subdomain coverage and preload need separate approval.
+    SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
 
 # Application definition
 
