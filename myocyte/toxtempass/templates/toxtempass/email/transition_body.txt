@@ -15,7 +15,7 @@ This link works for {{ valid_days }} days. If it expires, sign in with your emai
 {% if html %}{% include 'toxtempass/email/transition_action.html' with url=confirm_url label='Confirm my email address' %}{% else %}{{ confirm_url }}{% endif %}
 
 {% endif %}{% if needs_orcid %}{% if html %}<strong>{% endif %}Reconnect ORCID by {{ last_day|date:"j F Y" }}{% if html %}</strong>{% endif %}
-{% if launch %}We’ve updated ORCID sign-in. Please reconnect once to confirm your ORCID iD belongs to you. {% endif %}Choose “Sign in with ORCID”, authorize ToxTempAssistant and enter the code we’ll send to your verified email address.
+{% if launch %}We’ve also updated the ORCID sign-in. Please reconnect once to confirm your ORCID iD belongs to you. {% endif %}Choose “Sign in with ORCID”, authorize ToxTempAssistant and enter the code we’ll send to your verified email address.
 
 {% if html %}{% include 'toxtempass/email/transition_action.html' with url=signin_url label='Reconnect ORCID' %}{% else %}{{ signin_url }}{% endif %}
 
