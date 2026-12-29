@@ -16,6 +16,22 @@ from .models import FileAsset, Person
 logger = logging.getLogger(__name__)
 
 
+@receiver(post_save, sender=Person, dispatch_uid="person_primary_email")
+def sync_primary_email(sender, instance, created, raw, using, update_fields, **kwargs):
+    """Project the existing confirmation workflow into allauth's primary address."""
+    from allauth.account.models import EmailAddress
+
+    if raw or not instance.email or (
+        update_fields and not {"email", "email_confirmed_at"}.intersection(update_fields)
+    ):
+        return
+    EmailAddress.objects.using(using).update_or_create(
+        user=instance, primary=True,
+        defaults={"email": instance.email.strip().lower(),
+                  "verified": instance.email_confirmed_at is not None},
+    )
+
+
 @receiver(post_delete, sender=FileAsset)
 def delete_object_from_storage(sender:FileAsset, instance: FileAsset, **kwargs) -> None:
     """Remove the object from storage (S3/MinIO) after the DB row is deleted."""

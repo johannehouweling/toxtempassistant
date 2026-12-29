@@ -213,7 +213,10 @@ def test_banner_asks_only_unconfirmed_users_to_confirm(client):
     assert b"Please confirm your email address" not in client.get(page).content
 
     client.force_login(_unconfirmed(is_staff=True))
-    assert b"Please confirm your email address" not in client.get(page).content
+    # Staff must verify their address before MFA enrollment.
+    response = client.get(page, follow=True)
+    assert response.redirect_chain == [(reverse("mfa_index"), 302)]
+    assert b"Please confirm your email address" in response.content
 
 
 def test_stale_unconfirmed_signups_are_deleted_and_nothing_else():

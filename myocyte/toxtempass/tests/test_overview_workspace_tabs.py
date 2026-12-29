@@ -6,6 +6,7 @@ from django.urls import reverse
 from guardian.shortcuts import assign_perm
 
 from toxtempass.tests.fixtures.factories import (
+    AdminFactory,
     AssayFactory,
     InvestigationFactory,
     PersonFactory,
@@ -149,7 +150,7 @@ def test_superuser_sees_every_workspace(qset):
     restricting the picker to their own memberships would show them assays
     from workspaces they cannot select.
     """
-    admin = PersonFactory.create(is_superuser=True, is_staff=True)
+    admin = AdminFactory()
     stranger = PersonFactory.create()
     theirs = WorkspaceFactory.create(owner=stranger, name="Someone else")
     mine = WorkspaceFactory.create(owner=admin, name="Admin own")

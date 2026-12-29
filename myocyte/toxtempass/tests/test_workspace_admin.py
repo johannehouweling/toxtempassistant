@@ -17,6 +17,7 @@ from toxtempass.models import (
     WorkspaceRole,
 )
 from toxtempass.tests.fixtures.factories import (
+    AdminFactory,
     InvestigationFactory,
     PersonFactory,
     WorkspaceFactory,
@@ -129,7 +130,7 @@ def test_member_grant_and_revoke_cover_everything_shared():
 
 @pytest.fixture
 def admin_client_su(client, db):
-    admin = PersonFactory.create(is_superuser=True, is_staff=True)
+    admin = AdminFactory()
     client.force_login(admin)
     return client
 

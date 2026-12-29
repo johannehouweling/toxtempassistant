@@ -12,9 +12,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import cached_property
 from itertools import product
 
-import requests
+from allauth.account.internal.flows.login import perform_password_login
+from allauth.account.models import Login
+from allauth.account.utils import perform_login
+from allauth.socialaccount.models import SocialAccount
 from django.contrib.admin.views.decorators import staff_member_required
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.forms import SetPasswordForm
 from django.contrib.auth.models import User
@@ -201,10 +204,6 @@ class AnswerGenerationError(Exception):
         self.reason = reason
 
 
-# Login stuff
-orcid_id_baseurl = "https://sandbox.orcid.org" if settings.DEBUG else "https://orcid.org"
-
-
 # Custom test function to check if the user is a logged-in
 def is_admin(user: User) -> bool:
     """Check is user is admin. Return True if that's the case."""
@@ -364,12 +363,15 @@ class LoginView(View):
             password = form.cleaned_data.get("password")
             user = authenticate(request, username=username, password=password)
             if user:
-                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+                response = perform_password_login(
+                    request, {"email": user.email},
+                    Login(user=user, redirect_url=_safe_next_url(request) or reverse("overview")),
+                )
                 return JsonResponse(
                     {
                         "success": True,
                         "errors": form.errors,
-                        "redirect_url": _safe_next_url(request) or reverse("overview"),
+                        "redirect_url": response.url,
                     }
                 )
             else:
@@ -394,7 +396,10 @@ def signup(request: HttpRequest) -> HttpResponse | JsonResponse:
         if form.is_valid():
             user = form.save(commit=False)
             user.save()
-            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            perform_login(
+                request, user, signup=True, email_verification="none",
+                redirect_url=reverse("overview"),
+            )
             _start_new_account(user)
             return JsonResponse(
                 dict(
@@ -521,7 +526,7 @@ def confirm_email(request: HttpRequest, token: str) -> HttpResponse:
 def resend_confirmation_email(request: HttpRequest) -> JsonResponse:
     """Send the signed-in user a new confirmation link, within the resend limits."""
     user = request.user
-    if user.has_confirmed_email:
+    if user.email_confirmed_at:
         return JsonResponse(
             {"success": True, "message": "Your email address is already confirmed."}
         )
@@ -780,109 +785,13 @@ def stats_export_csv(request: HttpRequest) -> HttpResponse:
     return response
 
 
-# Redirects the user to ORCID’s OAuth authorization endpoint.
-def orcid_login(request: HttpRequest) -> HttpResponse:
-    """Redirect the user to ORCIDs OAuth authorization endpoint."""
-    # Use your provided ORCID credentials:
-    client_id = config._orcid_client_id
-    # Build the redirect URI dynamically (ensure it matches the one registered with ORCID)
-    redirect_uri = request.build_absolute_uri("/orcid/callback/")
-
-    # The ORCID OAuth URL.
-    # According to the docs, for authentication the scope is `/authenticate`
-    orcid_authorize_url = (
-        f"{orcid_id_baseurl}/oauth/authorize?"  ### NEED TO CHANGE FOR PRODUCTION
-        f"client_id={client_id}"
-        "&response_type=code"
-        "&scope=/authenticate"
-        f"&redirect_uri={redirect_uri}"
-    )
-    return redirect(orcid_authorize_url)
-
-
-# Handles the callback from ORCID and logs the user in.
-def orcid_callback(request: HttpRequest) -> HttpResponse | JsonResponse:
-    """Digest the callback from ORCID.
-
-    Either log the user in or link their ORCID to their account.
-    """
-    code = request.GET.get("code")
-    if not code:
-        return HttpResponse("No code provided.", status=400)
-
-    # Construct the token URL and prepare the token request data.
-    token_url = f"{orcid_id_baseurl}/oauth/token"
-    client_id = config._orcid_client_id
-    client_secret = config._orcid_client_secret
-    redirect_uri = request.build_absolute_uri("/orcid/callback/")
-
-    data = {
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "grant_type": "authorization_code",
-        "code": code,
-        "redirect_uri": redirect_uri,
-    }
-
-    response = requests.post(token_url, data=data, timeout=15)
-    if response.status_code != 200:
-        return HttpResponse("Failed to authenticate with ORCID.", status=400)
-
-    token_data = response.json()
-    orcid_id = token_data.get("orcid")
-    if not orcid_id:
-        return HttpResponse("No ORCID id found in response.", status=400)
-
-    # If the user is already authenticated, link the ORCID id to the logged-in account.
-    if request.user.is_authenticated:
-        try:
-            # Assume your Person model is linked to the User model.
-            # This example retrieves the Person instance via the user.
-            person = Person.objects.get(email=request.user.email)
-        except Person.DoesNotExist:
-            return HttpResponse(
-                "Authenticated user does not have a corresponding profile.", status=400
-            )
-
-        # Optional: Check if another account already has this ORCID linked.
-        if Person.objects.filter(orcid_id=orcid_id).exclude(pk=person.pk).exists():
-            return HttpResponse(
-                (
-                    "This ORCID id is already linked to another account."
-                    " Please go orcid.com and logout to be prompted with"
-                    " anohter authentication prompt."
-                ),
-                status=400,
-            )
-
-        # Save the ORCID id and token data to the user’s profile.
-        person.orcid_id = orcid_id
-        # Ensure your model field supports storing this data (e.g., JSONField)
-        person.orcid_token_data = token_data
-        person.save()
-
-        # Optionally, you can add a message to confirm successful linking.
-        return redirect("overview")  # Or wherever you wish to redirect the user.
-
-    # If the user is not authenticated, handle the login/signup flow.
-    try:
-        # Attempt to log in if an account with this ORCID exists.
-        user_profile = Person.objects.get(orcid_id=orcid_id)
-        login(
-            request, user_profile, backend="django.contrib.auth.backends.ModelBackend"
-        )  # Assuming Person has a related user object.
-        return redirect("overview")
-    except Person.DoesNotExist:
-        # Save the ORCID id and token data in the session for use in the signup process.
-        request.session["orcid_id"] = orcid_id
-        request.session["orcid_token_data"] = token_data
-        return redirect("orcid_signup")
-
-
 def orcid_signup(request: HttpRequest) -> HttpResponse | JsonResponse:
     """Handle the signup process after the user has authenticated with ORCID."""
-    orcid_id = request.session.get("orcid_id")
-    if not orcid_id:
+    pending = request.session.get("orcid_signup", {})
+    orcid_id = pending.get("uid")
+    if (request.user.is_authenticated or not orcid_id
+        or timezone.now().timestamp()-pending["started"] > 600
+        or Person.objects.filter(orcid_id=orcid_id).exists()):
         return JsonResponse(
             dict(
                 success=False,
@@ -899,12 +808,15 @@ def orcid_signup(request: HttpRequest) -> HttpResponse | JsonResponse:
             # Create the user but ensure the ORCID id is set from the session.
             user = form.save(commit=False)
             user.orcid_id = orcid_id
-            user.save()
-            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            with transaction.atomic():
+                user.save()
+                SocialAccount.objects.create(user=user, provider="orcid", uid=orcid_id)
+            request.session.pop("orcid_signup", None)
+            perform_login(
+                request, user, signup=True, email_verification="none",
+                redirect_url=reverse("overview"),
+            )
             _start_new_account(user)
-            # Optionally, clear the ORCID data from the session.
-            request.session.pop("orcid_id", None)
-            request.session.pop("orcid_token_data", None)
             return JsonResponse(
                 dict(
                     success=True,
@@ -921,18 +833,11 @@ def orcid_signup(request: HttpRequest) -> HttpResponse | JsonResponse:
             )
     else:
         # Prefill the form with the ORCID id.
-        names = request.session.get("orcid_token_data", {}).get("name").split(" ")
-        if len(names) == 2:
-            first_name, last_name = names
-        elif len(names) < 2:
-            first_name, last_name = names[0], ""
-        elif len(names) > 2:
-            first_name, last_name = names[0], " ".join(names[1:])
         form = SignupFormOrcid(
             initial={
                 "orcid_id": orcid_id,
-                "first_name": first_name,
-                "last_name": last_name,
+                "first_name": pending["first_name"],
+                "last_name": pending["last_name"],
             }
         )
 

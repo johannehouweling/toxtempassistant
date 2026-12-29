@@ -2,6 +2,7 @@
 import logging
 import os
 import tempfile
+from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final, Mapping
@@ -45,6 +46,16 @@ class Config:
     """Put all parameters below here."""
 
     debug = settings.DEBUG
+    # #395: unenrolled staff and superusers must complete setup before access.
+    _staff_mfa_required = True
+
+    # Temporary #381 policy. Reconnection starts at cutover; campaign mail
+    # requires separate approval of the support address and audience.
+    _orcid_transition_enabled = True
+    _orcid_transition_end = date(2027, 4, 18)  # inclusive for all researchers
+    _orcid_campaign_enabled = False
+    _orcid_campaign_support = ""
+
     _mcp_grant_hours = 12
     _mcp_grant_choices = (12, 24, 72, 168, 336, 744)
     # degbug = settings.DEBUG
@@ -432,10 +443,6 @@ class Config:
         'ROR, tick "My organization is not in ROR" and submit again.'
     )
     ror_unmatched_organization_suggestions = 3
-    # ORCID settings
-    _orcid_client_id = os.getenv("ORCID_CLIENT_ID")
-    _orcid_client_secret = os.getenv("ORCID_CLIENT_SECRET")
-
     # ── Password reset rate-limiting ──────────────────────────────────────────
     # Minimum wait in seconds between consecutive reset requests.
     # Index 0 → wait before 2nd attempt, index 1 → before 3rd, etc.

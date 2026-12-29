@@ -1,0 +1,4 @@
+<form id="cancel-signin" method="post" action="{% url 'account_logout' %}">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{% url 'account_login' %}">
+</form>

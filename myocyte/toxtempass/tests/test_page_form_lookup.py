@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from django.urls import reverse
 
-from toxtempass.tests.fixtures.factories import PersonFactory
+from toxtempass.tests.fixtures.factories import AdminFactory
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 # The user menu is a <dialog> (a Bootstrap drawer) holding <div>s.
@@ -60,7 +60,7 @@ def test_no_template_script_takes_the_first_form_on_the_page():
 )
 def test_page_form_is_the_first_form_outside_the_user_menu(client, url_name):
     # A superuser skips the beta gate, which would redirect /add/.
-    client.force_login(PersonFactory(is_superuser=True))
+    client.force_login(AdminFactory(is_staff=False))
     response = client.get(reverse(url_name))
     assert response.status_code == 200
     parser = _Forms()

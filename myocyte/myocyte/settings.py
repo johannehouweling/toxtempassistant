@@ -14,6 +14,7 @@ import os
 import sys
 from pathlib import Path
 
+from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 from dotenv import load_dotenv
@@ -117,6 +118,12 @@ INSTALLED_APPS = [
     "django.contrib.humanize",
     "django.contrib.sitemaps",
     "toxtempass",
+    "allauth",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.orcid",
+    "allauth.mfa",
+    "allauth.usersessions",
     "simple_history",
     "django_extensions",
     "guardian",  # Model instance user access filtering
@@ -134,7 +141,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "toxtempass.authentication.session_policy",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # comes with INSTALLED_APPS = "simple_history" and takes care of who made changes
     "simple_history.middleware.HistoryRequestMiddleware",
@@ -142,6 +151,7 @@ MIDDLEWARE = [
 
 AUTHENTICATION_BACKENDS = (
     "django.contrib.auth.backends.ModelBackend",  # Default
+    "allauth.account.auth_backends.AuthenticationBackend",
     "guardian.backends.ObjectPermissionBackend",  # for guardian
 )
 
@@ -264,6 +274,40 @@ AUTH_PASSWORD_VALIDATORS = [
 
 
 AUTH_USER_MODEL = "toxtempass.Person"
+ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+ACCOUNT_ADAPTER = "toxtempass.authentication.AccountAdapter"
+SOCIALACCOUNT_ADAPTER = "toxtempass.authentication.OrcidAdapter"
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
+ACCOUNT_REAUTHENTICATION_TIMEOUT = 900
+ACCOUNT_REAUTHENTICATION_METHODS = {"password", "mfa"}
+LOGIN_URL = "/login/"
+LOGIN_REDIRECT_URL = "/"
+MFA_ADAPTER = "toxtempass.authentication.MFAAdapter"
+MFA_TOTP_ISSUER = "ToxTempAssistant"
+MFA_RECOVERY_CODES_SHOW_ONCE = True
+ACCOUNT_EMAIL_NOTIFICATIONS = True
+
+MFA_ENCRYPTION_KEY = os.getenv("MFA_ENCRYPTION_KEY")
+if not MFA_ENCRYPTION_KEY and TESTING:
+    MFA_ENCRYPTION_KEY = Fernet.generate_key().decode()
+try:
+    Fernet(MFA_ENCRYPTION_KEY or "")
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        "Set a persistent, independent MFA_ENCRYPTION_KEY."
+    ) from exc
+SOCIALACCOUNT_AUTO_SIGNUP = False
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_PROVIDERS = {
+    "orcid": {
+        "BASE_DOMAIN": "sandbox.orcid.org" if DEBUG else "orcid.org",
+        "APP": {
+            "client_id": os.getenv("ORCID_CLIENT_ID", ""),
+            "secret": os.getenv("ORCID_CLIENT_SECRET", ""),
+        },
+    }
+}
 
 # Password reset link validity: 1 hour
 PASSWORD_RESET_TIMEOUT = 3600
@@ -408,9 +452,7 @@ MAILERS = {
 # so DEBUG prints emails to the console unless sending is switched on explicitly.
 if DEBUG and os.getenv("EMAIL_SEND_IN_DEBUG", "false").strip().lower() != "true":
     MAILERS["default"] = {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
-DEFAULT_FROM_EMAIL = os.getenv(
-    "SMTP_FROM_EMAIL", "toxtempassistant@rivm.nl"
-)
+DEFAULT_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "toxtempassistant@rivm.nl")
 EMAIL_SUBJECT_PREFIX = "[ToxTempAssistant] "
 
 # Maintainers receiving server error reports (see "mail_admins" in LOGGING).

@@ -1,0 +1,15 @@
+{% extends "allauth/layouts/base.html" %}
+{% load bs6 %}
+{% block head_title %}Two-factor authentication{% endblock %}
+{% block content %}
+<h1>Two-factor authentication</h1>
+<p>Enter the current six-digit code for ToxTempAssistant from your authenticator app. If it expires, use the next code.</p>
+<p>Can’t access your app? Enter one unused recovery code instead.</p>
+<form method="post">
+  {% csrf_token %}
+  {% bootstrap_form form %}
+  <button class="btn-solid theme-primary" type="submit">Sign in</button>
+  <button class="btn-outline theme-secondary" form="cancel-signin" type="submit">Cancel</button>
+</form>
+{% include "account/cancel_signin.html" %}
+{% endblock %}

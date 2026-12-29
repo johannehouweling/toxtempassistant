@@ -99,9 +99,13 @@ def list_tokens(request: HttpRequest, pk: int) -> JsonResponse:
 @require_POST
 def create_token(request: HttpRequest, pk: int) -> JsonResponse:
     """Issue a token. The plaintext is in this response and nowhere else."""
+    from .authentication import require_recent
+
     workspace = _managed_workspace(request, pk)
     if workspace is None:
         return _FORBIDDEN
+    if challenge := require_recent(request):
+        return challenge
     name = request.POST.get("name", "").strip()[:100]
     if not name:
         return JsonResponse(

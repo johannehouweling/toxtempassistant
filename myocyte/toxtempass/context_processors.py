@@ -22,7 +22,17 @@ def current_url_name(request) -> dict:
         name = request.resolver_match.url_name or ""
     except Exception:
         name = ""
-    return {"current_url_name": name}
+    context = {"current_url_name": name}
+    if name == "mfa_index":
+        if config._orcid_transition_enabled and request.user.legacy_orcid_pending:
+            from .orcid_transition import available
+
+            if available() and request.user.legacy_orcid_pending == request.user.orcid_id:
+                context["transition_last_day"] = config._orcid_transition_end
+        context["staff_mfa_required"] = config._staff_mfa_required and (
+            request.user.is_staff or request.user.is_superuser
+        )
+    return context
 
 
 def workspaces(request) -> Dict[str, object]:

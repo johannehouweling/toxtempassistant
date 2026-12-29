@@ -128,10 +128,18 @@ class DocumentDictFactory(factory.Factory):
 
 
 class AdminFactory(PersonFactory):
-    """Factory for admin users (superuser + staff)."""
+    """Enrolled administrator for tests that exercise post-login behavior."""
 
     is_superuser = True
     is_staff = True
+
+    @classmethod
+    def _create(cls, model_class, *args, **kwargs):
+        from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret
+
+        user = super()._create(model_class, *args, **kwargs)
+        TOTP.activate(user, generate_totp_secret())
+        return user
 
 
 class QuestionSetFactory(DjangoModelFactory):

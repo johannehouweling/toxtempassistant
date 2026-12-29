@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 
 from toxtempass.models import LLMConfig
-from toxtempass.tests.fixtures.factories import PersonFactory
+from toxtempass.tests.fixtures.factories import AdminFactory, PersonFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -72,7 +72,7 @@ def test_menu_opens_on_workspaces_and_puts_privacy_in_its_own_tab(client):
 
 
 def test_tabs_are_workspaces_settings_account_privacy(client):
-    menu = _menu(client, PersonFactory(is_staff=True))
+    menu = _menu(client, AdminFactory(is_superuser=False))
     tabs = [
         "userMenuWorkspacesTab",
         "userMenuSettingsTab",
@@ -88,7 +88,7 @@ def test_settings_tab_always_offers_appearance_and_staff_get_the_dashboard(clien
     assert 'id="userMenuSettingsTab"' in menu
     assert 'name="color-mode"' in _pane(menu, "userMenuSettings")
 
-    staff_menu = _menu(client, PersonFactory(is_staff=True), models=1)
+    staff_menu = _menu(client, AdminFactory(is_superuser=False), models=1)
     assert 'id="userMenuSettingsTab"' in staff_menu
     assert "KPI dashboard" in _pane(staff_menu, "userMenuSettings")
     assert "KPI dashboard" not in menu

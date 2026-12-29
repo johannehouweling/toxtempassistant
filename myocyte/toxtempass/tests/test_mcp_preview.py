@@ -421,9 +421,9 @@ def test_mcp_hourly_creation_limits(client):
 
 
 def test_person_admin_has_mcp_limits(client):
-    from toxtempass.tests.fixtures.factories import PersonFactory
+    from toxtempass.tests.fixtures.factories import AdminFactory, PersonFactory
 
-    client.force_login(PersonFactory(is_staff=True, is_superuser=True))
+    client.force_login(AdminFactory())
     user = PersonFactory()
     page = client.get(reverse("admin:toxtempass_person_change", args=[user.pk]))
     for level in ("investigation", "study", "assay"):

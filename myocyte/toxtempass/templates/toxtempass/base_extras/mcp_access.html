@@ -120,6 +120,15 @@ document.addEventListener('DOMContentLoaded', () => {
     el('Lifetime').disabled = el('Issue').disabled = el('Revoke').disabled = el('AllowCreation').disabled = el('AllowDrafts').disabled = true;
     try {
       const response = await fetch(endpoint, options);
+      if (response.status === 401) {
+        const challenge = await response.json();
+        if (challenge.reauthenticate) {
+          const next = new URLSearchParams(endpoint.search);
+          next.set('mcp', '1');
+          window.location.assign(challenge.reauthenticate + '?next=' + encodeURIComponent('/?' + next));
+          return;
+        }
+      }
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (generation !== request) return;

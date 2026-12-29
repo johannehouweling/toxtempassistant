@@ -3,6 +3,7 @@ import os
 
 from django.apps import AppConfig
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
 _LOG = logging.getLogger(__name__)
 
@@ -18,15 +19,6 @@ def _limit(val: str, limit: int = limit) -> str:
     return val if len(val) <= limit else val[:limit] + "..."
 
 
-def _mask(val: str, keep: int = 4, limit: int = limit) -> str:
-    """Mask secrets for display (keep first few chars)."""
-    if not val:
-        return ""
-    if len(val) <= keep:
-        return "*" * len(val)
-    return _limit(val[:keep] + "*" * (len(val) - keep), limit=limit)
-
-
 class ToxtempassConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "toxtempass"
@@ -34,6 +26,13 @@ class ToxtempassConfig(AppConfig):
     def ready(self) -> None:
         """Log a summary of key settings on startup."""
         import toxtempass.signals  # noqa: F401, I001
+        import toxtempass.authentication  # noqa: F401
+        from toxtempass import config
+
+        if config._orcid_campaign_enabled and not (
+            config._orcid_campaign_support.strip() and settings.SITE_URL
+        ):
+            raise ImproperlyConfigured("Campaign requires a support address and SITE_URL")
 
         summary = {
             "DJANGO_DEBUG": _limit(settings.DEBUG),
@@ -46,8 +45,8 @@ class ToxtempassConfig(AppConfig):
             "DB_PORT": _limit(settings.DATABASES["default"].get("PORT")),
             "ALLOWED_HOSTS": _limit(settings.ALLOWED_HOSTS),
             "CSRF_TRUSTED_ORIGINS": _limit(settings.CSRF_TRUSTED_ORIGINS),
-            "SECRET_KEY": _mask(settings.SECRET_KEY),
-            "OPENAI_API_KEY": _mask(os.getenv("OPENAI_API_KEY")),
+            "SECRET_KEY configured": bool(settings.SECRET_KEY),
+            "OPENAI_API_KEY configured": bool(os.getenv("OPENAI_API_KEY")),
         }
 
         title = "ENV VARIABLES FOR DJANGO SETUP"

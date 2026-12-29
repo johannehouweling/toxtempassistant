@@ -16,6 +16,10 @@ Including another URLconf
 
 """
 
+from allauth.account import views as account_views
+from allauth.account.decorators import secure_admin_login
+from allauth.socialaccount import views as social_views
+from allauth.socialaccount.providers.orcid import views as orcid
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.contrib.auth.views import (
@@ -23,12 +27,36 @@ from django.contrib.auth.views import (
     PasswordResetDoneView,
 )
 from django.contrib.sitemaps.views import sitemap
-from django.urls import path
-from toxtempass import account, api, mcp_api, seo, views
+from django.urls import include, path
+from toxtempass import account, api, authentication, mcp_api, seo, views
 
 from myocyte import settings
 
+admin.site.login = secure_admin_login(admin.site.login)
+
 urlpatterns = [
+    path("account/security/", include("allauth.mfa.urls")),
+    path("account/sessions/", include("allauth.usersessions.urls")),
+    path(
+        "account/reauthenticate/",
+        account_views.reauthenticate,
+        name="account_reauthenticate",
+    ),
+    path("login/", views.LoginView.as_view(), name="login"),
+    path("login/", views.LoginView.as_view(), name="account_login"),
+    path(
+        "login/confirm-code/",
+        account_views.confirm_login_code,
+        name="account_confirm_login_code",
+    ),
+    path(
+        "login/cancelled/",
+        social_views.login_cancelled,
+        name="socialaccount_login_cancelled",
+    ),
+    path("login/error/", social_views.login_error, name="socialaccount_login_error"),
+    path("account/logout/", account_views.logout, name="account_logout"),
+    path("account/inactive/", account_views.account_inactive, name="account_inactive"),
     path("admin/", admin.site.urls),
     # Crawler-facing endpoints
     path("robots.txt", seo.robots_txt, name="robots_txt"),
@@ -56,16 +84,15 @@ urlpatterns += [
     path("about/", views.about, name="about"),
     path("toxtemp/", views.toxtemp_questions, name="toxtemp_questions"),
     # Login stuff
-    path("login/", views.LoginView.as_view(), name="login"),
     path("logout/", views.logout_view, name="logout"),
-    path("login/orcid/", views.orcid_login, name="orcid_login"),
+    path("login/orcid/", authentication.start_orcid, name="orcid_login"),
     path("login/signup/", views.signup, name="signup"),
     path(
         "login/signup/ror-organizations/",
         views.ror_organization_lookup,
         name="ror_organization_lookup",
     ),
-    path("orcid/callback/", views.orcid_callback, name="orcid_callback"),
+    path("orcid/callback/", orcid.oauth2_callback, name="orcid_callback"),
     path("orcid/signup/", views.orcid_signup, name="orcid_signup"),
     # Password reset
     path(
@@ -75,7 +102,9 @@ urlpatterns += [
     ),
     path(
         "password-reset/done/",
-        PasswordResetDoneView.as_view(template_name="toxtempass/password_reset_done.html"),
+        PasswordResetDoneView.as_view(
+            template_name="toxtempass/password_reset_done.html"
+        ),
         name="password_reset_done",
     ),
     path(
@@ -85,7 +114,9 @@ urlpatterns += [
     ),
     path(
         "password-reset/complete/",
-        PasswordResetCompleteView.as_view(template_name="toxtempass/password_reset_complete.html"),
+        PasswordResetCompleteView.as_view(
+            template_name="toxtempass/password_reset_complete.html"
+        ),
         name="password_reset_complete",
     ),
     # Email confirmation and unsubscribe links ("resend" must come before <token>)
@@ -94,9 +125,7 @@ urlpatterns += [
         views.resend_confirmation_email,
         name="resend_confirmation_email",
     ),
-    path(
-        "account/confirm-email/<str:token>/", views.confirm_email, name="confirm_email"
-    ),
+    path("account/confirm-email/<str:token>/", views.confirm_email, name="confirm_email"),
     path("email/unsubscribe/<str:token>/", views.unsubscribe, name="unsubscribe"),
     # Beta flows
     path("beta/approve/<str:token>/", views.approve_beta, name="approve_beta"),
@@ -139,9 +168,7 @@ urlpatterns += [
     path("account/credit/", account.set_credit_by_name, name="account_set_credit"),
     path("account/color-mode/", account.set_color_mode, name="account_set_color_mode"),
     path("account/shared-files/", account.shared_files, name="account_shared_files"),
-    path(
-        "account/shared-files/stop/", account.stop_sharing, name="account_stop_sharing"
-    ),
+    path("account/shared-files/stop/", account.stop_sharing, name="account_stop_sharing"),
     path(
         "account/shared-files/undo/",
         account.undo_stop_sharing,
@@ -257,9 +284,17 @@ urlpatterns += [
 # workspace URLs
 urlpatterns += [
     path("workspace/create/", views.create_or_update_workspace, name="create_workspace"),
-    path("workspace/update/<int:pk>/", views.create_or_update_workspace, name="update_workspace"),
+    path(
+        "workspace/update/<int:pk>/",
+        views.create_or_update_workspace,
+        name="update_workspace",
+    ),
     path("workspace/delete/<int:pk>/", views.delete_workspace, name="delete_workspace"),
-    path("workspace/<int:pk>/member/add/", views.add_workspace_member, name="add_workspace_member"),
+    path(
+        "workspace/<int:pk>/member/add/",
+        views.add_workspace_member,
+        name="add_workspace_member",
+    ),
     path(
         "workspace/<int:pk>/member/add-email/",
         views.add_workspace_member_by_email,
@@ -339,7 +374,11 @@ urlpatterns += [
         api.api_pdf_job_file,
         name="api_pdf_job_file",
     ),
-    path("workspace/<int:pk>/assay/add/", views.add_workspace_assay, name="add_workspace_assay"),
+    path(
+        "workspace/<int:pk>/assay/add/",
+        views.add_workspace_assay,
+        name="add_workspace_assay",
+    ),
     path(
         "workspace/<int:pk>/assay/<int:assay_id>/remove/",
         views.remove_workspace_assay,

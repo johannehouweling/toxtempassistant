@@ -1,0 +1,39 @@
+{% extends "allauth/layouts/base.html" %}
+{% block content %}
+<h1>Account security</h1>
+<div class="d-flex flex-wrap align-items-center gap-2"><strong>{{ user.email }}</strong>
+{% if user.email_confirmed_at %}
+  <span class="small fg-success">Email verified</span>
+{% else %}
+  <p class="alert theme-warning">Verify your email using the link above before setting up an authenticator.</p>
+{% endif %}
+</div>
+<section class="border-top mt-5 pt-5">
+  <h2><i class="bi bi-shield-check me-2" aria-hidden="true"></i>Two-factor authentication</h2>
+  {% if authenticators.totp %}
+    <p><span class="badge theme-success">On</span> Your authenticator app is connected.</p>
+    {% if not staff_mfa_required %}<a class="btn-sm btn-outline theme-danger" href="{% url 'mfa_deactivate_totp' %}">Turn off two-factor authentication</a>{% endif %}
+    <h2 class="mt-5">Recovery codes</h2>
+    <p>{{ authenticators.recovery_codes.get_unused_codes|length }} remaining. Use one if you lose access to your app.</p>
+    <a class="btn-sm btn-outline theme-secondary" href="{% url 'mfa_generate_recovery_codes' %}">Generate new codes</a>
+  {% else %}
+    <p>{% if staff_mfa_required %}Staff must set up an authenticator to continue. {% endif %}Use a free authenticator app to add a second check when you sign in.</p>
+    {% if user.email_confirmed_at %}<a class="btn-solid theme-primary" href="{% url 'mfa_activate_totp' %}">Set up authenticator app</a>{% endif %}
+  {% endif %}
+</section>
+{% if not staff_mfa_required or authenticators.totp %}
+<section class="border-top mt-5 pt-5">
+  <h2>ORCID sign-in</h2>
+  {% if user.orcid_connected %}
+    <p>Connected to {{ user.orcid_id }}. Manage this connection in the Account menu.</p>
+  {% elif user.orcid_id %}
+    <p>Your profile lists {{ user.orcid_id }}, but it isn’t connected for sign-in.</p>
+    {% if transition_last_day %}<p>Reconnect by {{ transition_last_day|date:"j F Y" }} to keep using ORCID for sign-in.</p>{% endif %}
+    <a class="btn-sm btn-outline theme-secondary" href="{% url 'orcid_login' %}">Reconnect ORCID</a>
+  {% else %}
+    <a class="btn-sm btn-outline theme-secondary" href="{% url 'orcid_login' %}">Connect ORCID</a>
+  {% endif %}
+</section>
+<div class="border-top mt-5 pt-5"><a href="{% url 'usersessions_list' %}">Review active sessions</a></div>
+{% endif %}
+{% endblock %}
