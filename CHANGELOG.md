@@ -2,6 +2,51 @@
 
 <!-- version list -->
 
+## v4.5.0 (2026-12-29)
+
+### Bug Fixes
+
+- **auth**: Show one recovery warning and explain ORCID access after cutoff
+  ([`79f1a6c`](https://github.com/johannehouweling/toxtempassistant/commit/79f1a6c11f5400071bf34a6d8780c46272ead36c))
+
+- **mail**: End the ORCID transition on 30 March 2027
+  ([`56616f0`](https://github.com/johannehouweling/toxtempassistant/commit/56616f0c6911c615752b4503c2264ec336617ce7))
+
+- **mail**: Render sandboxed previews without parsing DOM text as HTML
+  ([`861a91c`](https://github.com/johannehouweling/toxtempassistant/commit/861a91caacf46cf732e8dba03822106bde0ea11d))
+
+- **mail**: Use [ToxTempAssistant] for all email subject prefixes
+  ([`2bd307d`](https://github.com/johannehouweling/toxtempassistant/commit/2bd307d3d4d417753d1190777326ddbac9c2fa9f))
+
+- **mail**: Use the maintainer address in campaign emails and previews
+  ([`b97e71b`](https://github.com/johannehouweling/toxtempassistant/commit/b97e71bd4c85d10953250ac4620dbfc971534b58))
+
+### Documentation
+
+- **mail**: Explain sign-in protection, email recovery and optional MFA
+  ([`9e8a5f3`](https://github.com/johannehouweling/toxtempassistant/commit/9e8a5f3beff1d89f3b53ff0b5620b8dda89b81bb))
+
+- **mail**: Open the security announcement with researchers’ work
+  ([`48d1349`](https://github.com/johannehouweling/toxtempassistant/commit/48d1349329836dc856023bf07bd4e2a2befdeb1d))
+
+- **mail**: Refine the ORCID introduction in the launch email
+  ([`8acb53e`](https://github.com/johannehouweling/toxtempassistant/commit/8acb53e9207f5e33a66ac6f5f3c10bb87a34c699))
+
+### Features
+
+- **admin**: Show staff, superuser, ORCID sign-in and MFA status in user list
+  ([`4fa7959`](https://github.com/johannehouweling/toxtempassistant/commit/4fa79593ba5de054096d650b7b87d58036965341))
+
+- **auth**: Use Bootstrap 6 OTP slots for sign-in, enrollment and recovery
+  ([`cddb37f`](https://github.com/johannehouweling/toxtempassistant/commit/cddb37f4d777fdbedca96ad96f539a7feee92318))
+
+- **mail**: Add staff-only email previews with fictional recipients
+  ([`892fc45`](https://github.com/johannehouweling/toxtempassistant/commit/892fc45d5bd2d75857c86331843dfe73aca72f0e))
+
+- **mail**: Brand sign-in, MFA and ORCID emails and personalize campaign subjects
+  ([`89d5079`](https://github.com/johannehouweling/toxtempassistant/commit/89d5079dc6e0969723de1726ac39d26e1c09f906))
+
+
 ## v4.4.1 (2026-12-29)
 
 ### Bug Fixes
