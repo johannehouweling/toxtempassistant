@@ -175,6 +175,8 @@ def test_password_signin_waits_for_mfa(client):
     challenge = client.get(reverse("mfa_authenticate"))
     assert challenge.status_code == 200
     assert b"unused recovery code" in challenge.content
+    assert b'data-bs-length="6" data-bs-type="numeric"' in challenge.content
+    assert b'data-recovery-length="8"' in challenge.content
     assert b'form="cancel-signin"' in challenge.content
     from allauth.mfa.totp.internal.auth import (
         format_hotp_value,
@@ -184,6 +186,8 @@ def test_password_signin_waits_for_mfa(client):
 
     code = format_hotp_value(hotp_value(secret, next(yield_hotp_counters_from_time())))
     assert client.post(reverse("mfa_authenticate"), {"code": code}).status_code == 302
+    reauth = client.get(reverse("mfa_reauthenticate"))
+    assert b'data-recovery-length="8"' in reauth.content
     assert client.session["_auth_user_id"] == str(user.pk)
 
 
@@ -331,6 +335,9 @@ def test_unverified_returning_login_requires_email_proof(client, mailoutbox):
     assert response.json()["redirect_url"] == reverse("account_confirm_login_code")
     assert "_auth_user_id" not in client.session
     assert mailoutbox[-1].to == [user.email]
+    page = client.get(reverse("account_confirm_login_code"))
+    assert b'data-bs-length="8" data-bs-type="alphanumeric"' in page.content
+    assert b'inputmode="text"' in page.content
     client.post(reverse("account_confirm_login_code"), {"code": "ABC123"})
     user.refresh_from_db()
     assert user.email_confirmed_at and user.emailaddress_set.get(primary=True).verified
@@ -383,6 +390,8 @@ def test_security_settings_and_admin_login(client, monkeypatch, mandatory):
     assert setup.status_code == 200
     assert b"Enter the setup key manually" in setup.content
     assert b'for="id_code"' in setup.content
+    assert b'data-bs-length="6" data-bs-type="numeric"' in setup.content
+    assert b'data-recovery-length' not in setup.content
     from allauth.mfa.totp.internal.auth import (
         format_hotp_value,
         hotp_value,

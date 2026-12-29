@@ -1,5 +1,4 @@
 {% extends "allauth/layouts/base.html" %}
-{% load bs6 %}
 {% block head_title %}Set up an authenticator{% endblock %}
 {% block content %}
 <h1>Set up an authenticator app</h1>
@@ -15,7 +14,7 @@
 <p>Enter the six digits shown in the app. Next, you’ll save your recovery codes.</p>
 <form method="post">
   {% csrf_token %}
-  {% bootstrap_form form %}
+  {% include 'account/code_field.html' with label='Authenticator code' length=6 %}
   <button type="submit" class="btn-solid theme-primary">Turn on two-factor authentication</button>
   <a class="btn-outline theme-secondary" href="{% url 'mfa_index' %}">Cancel</a>
 </form>

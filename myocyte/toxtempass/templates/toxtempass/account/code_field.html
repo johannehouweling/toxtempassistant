@@ -1,0 +1,47 @@
+{{ form.non_field_errors }}
+{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+<div class="mb-4">
+  <label class="form-label d-block" for="{{ form.code.id_for_label }}">{{ label }}</label>
+  <div class="otp{% if form.code.errors %} is-invalid{% endif %}" dir="ltr" data-bs-otp
+       data-bs-length="{{ length }}" data-bs-type="{% if email %}alphanumeric{% else %}numeric{% endif %}"
+       data-bs-groups="[{% widthratio length 2 1 %}]" data-bs-separator="–">
+    <input class="form-control" type="text" id="{{ form.code.id_for_label }}" name="{{ form.code.html_name }}"
+           autocomplete="one-time-code" inputmode="{% if email %}text{% else %}numeric{% endif %}" required
+           {% if form.code.errors %}aria-invalid="true" aria-describedby="{{ form.code.auto_id }}_error"{% endif %}>
+  </div>
+  {% if form.code.errors %}
+    <div class="invalid-feedback d-block" role="alert" id="{{ form.code.auto_id }}_error">{{ form.code.errors }}</div>
+  {% endif %}
+  {% if recovery %}
+    <div class="mt-3"><button hidden class="btn-outline theme-secondary btn-sm" type="button" data-recovery-length="8">Use a recovery code</button></div>
+    <script type="module">
+      import { OtpInput } from 'bootstrap';
+      const input = document.getElementById('{{ form.code.id_for_label|escapejs }}');
+      const field = input.closest('.otp');
+      const toggle = field.parentElement.querySelector('[data-recovery-length]');
+      const label = input.labels[0];
+      const initialLabel = label.textContent;
+      const initialLength = Number(field.dataset.bsLength);
+      let recovery = false;
+      toggle.hidden = false;
+      function switchMode(useRecovery) {
+        recovery = useRecovery;
+        const length = recovery ? Number(toggle.dataset.recoveryLength) : initialLength;
+        OtpInput.getOrCreateInstance(field).dispose();
+        input.value = '';
+        label.textContent = recovery ? 'Recovery code (8 digits)' : initialLabel;
+        toggle.textContent = recovery ? 'Use an authenticator code' : 'Use a recovery code';
+        new OtpInput(field, {length, groups: [length / 2]});
+        input.focus();
+      }
+      toggle.addEventListener('click', () => switchMode(!recovery));
+      // Choose the right length before Bootstrap normalizes a formatted paste.
+      input.addEventListener('paste', event => {
+        const digits = event.clipboardData?.getData('text').replace(/[\s-]/g, '');
+        if (!digits || !/^\d+$/.test(digits)) return;
+        if (!recovery && digits.length === Number(toggle.dataset.recoveryLength)) switchMode(true);
+        else if (recovery && digits.length === initialLength) switchMode(false);
+      }, true);
+    </script>
+  {% endif %}
+</div>

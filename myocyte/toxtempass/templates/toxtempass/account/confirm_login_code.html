@@ -1,12 +1,11 @@
 {% extends "allauth/layouts/base.html" %}
-{% load bs6 %}
 {% block head_title %}Check your email{% endblock %}
 {% block content %}
 <h1>Check your email</h1>
 <p>Enter the sign-in code we sent to your registered address. This is an email code, not a code from an authenticator app.</p>
 <form method="post">
   {% csrf_token %}{{ redirect_field }}
-  {% bootstrap_form verify_form %}
+  {% include 'account/code_field.html' with form=verify_form label='Email sign-in code' length=8 email=True %}
   <button class="btn-solid theme-primary" type="submit">Confirm and continue</button>
   <button class="btn-outline theme-secondary" form="cancel-signin" type="submit">Cancel</button>
 </form>
