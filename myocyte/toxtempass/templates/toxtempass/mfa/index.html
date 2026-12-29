@@ -27,8 +27,13 @@
   {% if user.orcid_connected %}
     <p>Connected to {{ user.orcid_id }}. Manage this connection in the Account menu.</p>
   {% elif user.orcid_id %}
-    <p>Your profile lists {{ user.orcid_id }}, but it isn’t connected for sign-in.</p>
-    {% if transition_last_day %}<p>Reconnect by {{ transition_last_day|date:"j F Y" }} to keep using ORCID for sign-in.</p>{% endif %}
+    <p>Your ORCID iD ({{ user.orcid_id }}) is saved on your profile. To use it for sign-in, reconnect it once.</p>
+    {% if transition_last_day %}
+      <p>Through <strong>{{ transition_last_day|date:"j F Y" }}</strong>, you can also reconnect from the login page using ORCID and a code sent to your verified email address.</p>
+      <p>If you haven’t reconnected by then, sign in with your ToxTempAssistant email and password first. Then go to <strong>Account → Security → Reconnect ORCID</strong>. Your ToxTemps won’t be affected.</p>
+    {% else %}
+      <p>Choose <strong>Reconnect ORCID</strong> below and authorize ToxTempAssistant on ORCID. You can then use ORCID the next time you sign in.</p>
+    {% endif %}
     <a class="btn-sm btn-outline theme-secondary" href="{% url 'orcid_login' %}">Reconnect ORCID</a>
   {% else %}
     <a class="btn-sm btn-outline theme-secondary" href="{% url 'orcid_login' %}">Connect ORCID</a>

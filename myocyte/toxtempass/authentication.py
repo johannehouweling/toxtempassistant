@@ -31,6 +31,12 @@ from .models import Person, WorkspaceRole
 
 
 class AccountAdapter(DefaultAccountAdapter):
+    def send_mail(self, template_prefix: str, email: str, context: dict) -> None:
+        """Use the configured site in the shared email footer."""
+        super().send_mail(
+            template_prefix, email, {**context, "site_url": settings.SITE_URL}
+        )
+
     def get_login_stages(self) -> list[str]:
         """Keep #381 reconciliation after every normal login challenge."""
         stages = super().get_login_stages()

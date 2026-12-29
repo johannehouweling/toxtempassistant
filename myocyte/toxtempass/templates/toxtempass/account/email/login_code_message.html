@@ -1,0 +1,10 @@
+{% extends 'toxtempass/email/base.html' %}
+{% block heading %}Your ToxTempAssistant sign-in code{% endblock %}
+{% block content %}
+<p>Enter this code in the browser where you started signing in:</p>
+<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;text-align:center;padding:18px 4px;margin:18px 0;">
+  <strong dir="ltr" style="font:700 24px/1.4 Consolas,monospace;letter-spacing:2px;color:#163e83;">{{ code }}</strong>
+</div>
+<p>Keep this code private. Our team will never ask you to share it.</p>
+<p style="color:#475569;">If you didn’t try to sign in, you can ignore this email.</p>
+{% endblock %}

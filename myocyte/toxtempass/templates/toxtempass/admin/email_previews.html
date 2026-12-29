@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email previews · ToxTempAssistant</title>
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; background:#f6f8fb; color:#162c47; font:15px/1.5 system-ui,sans-serif }
+    header { background:#142b47; color:white; padding:14px 4vw; font-weight:650 }
+    header a { color:inherit; float:right; font-weight:400 }
+    main { width:min(1080px,94%); margin:24px auto }
+    h1 { font-size:26px; margin:0 }
+    p { color:#52647a; margin:4px 0 18px }
+    .toolbar, .modes { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+    .toolbar { justify-content:space-between; margin-bottom:18px }
+    select,button { font:inherit; background:white; border:1px solid #b9c9dc; border-radius:7px; padding:9px; color:inherit; max-width:100% }
+    button { cursor:pointer }
+    button[aria-pressed=true] { color:white; background:#1257bd; border-color:#1257bd }
+    article { background:white; border:1px solid #d6dfeb; border-radius:12px; overflow:hidden }
+    .subject { font-size:17px; padding:18px 22px; border-bottom:1px solid #d6dfeb; overflow-wrap:anywhere }
+    small { display:block; font-size:14px; color:#52647a; margin-top:5px }
+    .stage { background:#e5ecf5; padding:16px 0 }
+    iframe { display:block; margin:auto; width:100%; max-width:800px; height:75vh; border:0; background:white }
+    main.mobile iframe { max-width:375px }
+    main.plain .stage, main:not(.plain) pre { display:none }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:20px; margin:auto; max-width:76ch; font:16px/1.6 system-ui,sans-serif }
+    [hidden] { display:none }
+  </style>
+</head>
+<body>
+<header>{% if request %}<a href="{% url 'overview' %}">Back to my ToxTemps</a>{% endif %}ToxTempAssistant</header>
+<main>
+  <h1>Email previews</h1>
+  <p>Fictional recipient · Links disabled · No messages are sent</p>
+  <div class="toolbar">
+    <select id="example" aria-label="Choose an email example">
+      {% for item in examples %}<option value="{{ forloop.counter0 }}">{{ item.group }} — {{ item.label }}</option>{% endfor %}
+    </select>
+    <div class="modes" role="group" aria-label="Preview format">
+      <button aria-pressed="true">Desktop</button><button aria-pressed="false">Mobile</button><button aria-pressed="false">Plain text</button>
+    </div>
+  </div>
+  {% for item in examples %}
+  <article{% if not forloop.first %} hidden{% endif %}>
+    <div class="subject"><strong>{{ item.subject|force_escape }}</strong><small>To: Robin Lee &lt;robin@example.org&gt;</small></div>
+    <div class="stage"><iframe sandbox loading="lazy" title="{{ item.label }}" srcdoc="{{ item.html|force_escape }}"></iframe></div>
+    <pre>{{ item.text|force_escape }}</pre>
+  </article>
+  {% endfor %}
+</main>
+<script>
+  const gallery = document.querySelector('main');
+  const samples = gallery.querySelectorAll('article');
+  const picker = document.querySelector('#example');
+  const modes = document.querySelectorAll('.modes button');
+  function showExample() {
+    samples.forEach((item, i) => item.hidden = i !== picker.selectedIndex);
+  }
+  modes.forEach((button, mode) => button.addEventListener('click', () => {
+    modes.forEach((button, i) => button.setAttribute('aria-pressed', i === mode));
+    gallery.classList.toggle('mobile', mode === 1);
+    gallery.classList.toggle('plain', mode === 2);
+  }));
+  picker.addEventListener('change', showExample);
+  showExample();
+</script>
+</body>
+</html>

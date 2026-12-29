@@ -1,0 +1,11 @@
+{% extends 'toxtempass/email/base.html' %}
+{% block heading %}ToxTempAssistant account security{% endblock %}
+{% block content %}
+<p style="margin:4px 0 16px;">{% block change %}{% endblock %}</p>
+<div style="background:#f6f8fb;border-left:3px solid #0d6efd;padding:12px 16px;font-size:14px;overflow-wrap:anywhere;word-break:break-word;">
+  <strong>When:</strong> {{ timestamp|date:"j F Y, H:i T" }}<br>
+  <strong>IP address:</strong> {{ ip|default:"Unavailable" }}<br>
+  <strong>Browser:</strong> {{ user_agent|default:"Unavailable" }}
+</div>
+<p><strong>Don’t recognize this change?</strong> Open ToxTempAssistant directly, review your account security and contact the team immediately.</p>
+{% endblock %}

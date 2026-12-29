@@ -6,10 +6,29 @@ from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret
 from django.urls import reverse
 
 from toxtempass import config
-from toxtempass.tests.fixtures.factories import PersonFactory
+from toxtempass.tests.fixtures.factories import AdminFactory, PersonFactory
 
 pytestmark = pytest.mark.django_db
 PASSWORD = "Staff enrollment example 395!"
+
+
+def test_user_admin_shows_roles_and_actual_signin_connections(client):
+    from bs4 import BeautifulSoup
+
+    admin = AdminFactory(orcid_id="0000-0002-1825-0097")
+    admin.socialaccount_set.create(provider="orcid", uid=admin.orcid_id)
+    researcher = PersonFactory(orcid_id="0000-0001-5109-3700")
+    client.force_login(admin)
+    response = client.get(reverse("admin:toxtempass_person_changelist"))
+    assert response.status_code == 200
+    page = BeautifulSoup(response.content, "html.parser")
+    rows = {
+        row.select_one(".field-email").text: row
+        for row in page.select("#result_list tbody tr")
+    }
+    for column in ("is_staff", "is_superuser", "orcid_signin", "mfa_enrolled"):
+        assert rows[admin.email].select_one(f".field-{column} img")["alt"] == "True"
+        assert rows[researcher.email].select_one(f".field-{column} img")["alt"] == "False"
 
 
 @pytest.fixture

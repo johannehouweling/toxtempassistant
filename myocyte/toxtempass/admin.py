@@ -1,9 +1,11 @@
 import logging
 from io import BytesIO
 
+from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
 from django import forms
 from django.contrib import admin, messages
-from django.db.models import Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.http import FileResponse, HttpRequest, HttpResponseRedirect
 from django.urls import path, reverse
 from django.utils.html import format_html
@@ -79,12 +81,38 @@ class PersonAdmin(admin.ModelAdmin):
         "last_name",
         "email",
         "email_confirmed_at",
+        "is_staff",
+        "is_superuser",
+        "orcid_signin",
+        "mfa_enrolled",
         "orcid_id",
         "organization",
         "ror_name",
     )
     search_fields = ("first_name", "last_name", "email", "orcid_id")
     readonly_fields = ("ror_id", "ror_name", "ror_checked_organization")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(
+            has_orcid_login=Exists(
+                SocialAccount.objects.filter(
+                    user_id=OuterRef("pk"), provider="orcid", uid=OuterRef("orcid_id")
+                )
+            ),
+            has_totp=Exists(
+                Authenticator.objects.filter(
+                    user_id=OuterRef("pk"), type=Authenticator.Type.TOTP
+                )
+            ),
+        )
+
+    @admin.display(boolean=True, ordering="has_orcid_login", description="ORCID sign-in")
+    def orcid_signin(self, obj):
+        return obj.has_orcid_login
+
+    @admin.display(boolean=True, ordering="has_totp", description="MFA enrolled")
+    def mfa_enrolled(self, obj):
+        return obj.has_totp
 
 
 @admin.register(Investigation)

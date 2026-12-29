@@ -3,8 +3,8 @@
 {% block content %}
 {% if can_view_codes %}
   <h1>Save your recovery codes</h1>
-  <p>Use one code instead of your authenticator if you lose your device. Each code works once.</p>
-  <p class="alert theme-warning">These codes are shown only once. Store them separately from your device and never share them.</p>
+  <p>If you lose access to your authenticator app, use a recovery code to sign in. Each code works once.</p>
+  <p class="alert theme-warning">You won’t see these codes again. Save them somewhere safe, separate from your authenticator.</p>
   <label for="recovery_codes" class="form-label">Unused recovery codes</label>
   <textarea class="form-control mb-4" id="recovery_codes" readonly rows="{{ unused_codes|length }}" spellcheck="false">{% for code in unused_codes %}{{ code }}{% if not forloop.last %}
 {% endif %}{% endfor %}</textarea>

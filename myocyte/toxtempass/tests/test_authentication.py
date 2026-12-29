@@ -48,6 +48,31 @@ def test_researcher_can_reconnect_from_settings(client):
     assert b"Reconnect ORCID" in client.get(reverse("mfa_index")).content
 
 
+def test_reconnection_guidance_changes_after_deadline(client, monkeypatch):
+    from datetime import date
+
+    user = PersonFactory(orcid_id=ORCID, legacy_orcid_pending=ORCID)
+    monkeypatch.setattr(config, "_orcid_transition_enabled", True)
+    monkeypatch.setattr(config, "_orcid_transition_end", date(2099, 4, 18))
+    assert b"18 April 2099" in client.get(reverse("orcid_login")).content
+    client.force_login(user)
+    page = client.get(reverse("mfa_index")).content.decode()
+    assert "18 April 2099" in page and "Account → Security → Reconnect ORCID" in page
+    client.logout()
+    monkeypatch.setattr(config, "_orcid_transition_end", date(2000, 4, 18))
+    handoff = client.get(reverse("orcid_login")).content
+    assert b"verified email address through" not in handoff
+    assert b"sign in with your email and password" in handoff
+    response = _orcid_callback(client)
+    assert response.status_code == 403
+    assert reverse("password_reset").encode() in response.content
+    client.force_login(user)
+    assert _orcid_callback(client).url == reverse("overview")
+    assert b"Connected to" in client.get(reverse("mfa_index")).content
+    client.logout()
+    assert _orcid_callback(client).url == reverse("overview")
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_preserves_existing_person_and_confirmation():
     from django.db import connection
@@ -150,6 +175,8 @@ def test_password_signin_waits_for_mfa(client):
     challenge = client.get(reverse("mfa_authenticate"))
     assert challenge.status_code == 200
     assert b"unused recovery code" in challenge.content
+    assert b'data-bs-length="6" data-bs-type="numeric"' in challenge.content
+    assert b'data-recovery-length="8"' in challenge.content
     assert b'form="cancel-signin"' in challenge.content
     from allauth.mfa.totp.internal.auth import (
         format_hotp_value,
@@ -159,6 +186,8 @@ def test_password_signin_waits_for_mfa(client):
 
     code = format_hotp_value(hotp_value(secret, next(yield_hotp_counters_from_time())))
     assert client.post(reverse("mfa_authenticate"), {"code": code}).status_code == 302
+    reauth = client.get(reverse("mfa_reauthenticate"))
+    assert b'data-recovery-length="8"' in reauth.content
     assert client.session["_auth_user_id"] == str(user.pk)
 
 
@@ -289,9 +318,37 @@ def test_transition_completes_only_after_mfa(client, monkeypatch):
     assert _orcid_callback(client).url == reverse("mfa_authenticate")
 
 
-def test_unverified_returning_login_requires_email_proof(client, mailoutbox):
+@pytest.mark.parametrize(
+    "template",
+    [
+        "mfa/email/totp_activated",
+        "mfa/email/totp_deactivated",
+        "mfa/email/recovery_codes_generated",
+        "socialaccount/email/account_connected",
+        "socialaccount/email/account_disconnected",
+    ],
+)
+def test_security_notices_have_branded_html_and_text(template, settings):
+    from allauth.account.adapter import get_adapter
+
+    settings.SITE_URL = "https://example.org"
+    notice = get_adapter().render_mail(
+        template,
+        "test@example.org",
+        {"user_agent": "<browser>", "provider": "ORCID", "ip": "192.0.2.1"},
+    )
+    assert notice.subject.startswith("[ToxTempAssistant] ")
+    assert notice.subject.count("[ToxTempAssistant]") == 1
+    assert "192.0.2.1" in notice.body
+    html = notice.alternatives[0].content
+    assert "The ToxTempAssistant team" in html
+    assert "192.0.2.1" in html and "&lt;browser&gt;" in html
+
+
+def test_unverified_returning_login_requires_email_proof(client, mailoutbox, settings):
     from unittest.mock import patch
 
+    settings.SITE_URL = "https://example.org"
     user = PersonFactory(email="waiting@example.org", email_confirmed_at=None)
     user.set_password("Example password 207!")
     user.save()
@@ -306,6 +363,12 @@ def test_unverified_returning_login_requires_email_proof(client, mailoutbox):
     assert response.json()["redirect_url"] == reverse("account_confirm_login_code")
     assert "_auth_user_id" not in client.session
     assert mailoutbox[-1].to == [user.email]
+    assert mailoutbox[-1].subject == "[ToxTempAssistant] Sign-In Code"
+    assert "ABC123" in mailoutbox[-1].body
+    assert "ABC123" in mailoutbox[-1].alternatives[0].content
+    page = client.get(reverse("account_confirm_login_code"))
+    assert b'data-bs-length="8" data-bs-type="alphanumeric"' in page.content
+    assert b'inputmode="text"' in page.content
     client.post(reverse("account_confirm_login_code"), {"code": "ABC123"})
     user.refresh_from_db()
     assert user.email_confirmed_at and user.emailaddress_set.get(primary=True).verified
@@ -338,6 +401,7 @@ def test_orcid_reconnection_requires_separate_email_proof(
     assert ("_auth_user_id" in client.session) is not closed
 
 
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("mandatory", [False, True])
 def test_security_settings_and_admin_login(client, monkeypatch, mandatory):
     monkeypatch.setattr(config, "_staff_mfa_required", mandatory)
@@ -357,6 +421,8 @@ def test_security_settings_and_admin_login(client, monkeypatch, mandatory):
     assert setup.status_code == 200
     assert b"Enter the setup key manually" in setup.content
     assert b'for="id_code"' in setup.content
+    assert b'data-bs-length="6" data-bs-type="numeric"' in setup.content
+    assert b'data-recovery-length' not in setup.content
     from allauth.mfa.totp.internal.auth import (
         format_hotp_value,
         hotp_value,
@@ -369,6 +435,9 @@ def test_security_settings_and_admin_login(client, monkeypatch, mandatory):
     assert result.url == reverse("mfa_view_recovery_codes")
     first = client.get(result.url)
     assert first.status_code == 200
+    assert b"Authenticator app activated" in first.content
+    assert b"A new set of recovery codes" not in first.content
+    assert first.content.count("You won’t see these codes again".encode()) == 1
     assert b'id="recovery_codes"' in first.content
     assert b'id="save-codes"' in first.content
     assert b'id="recovery_codes"' not in client.get(result.url).content

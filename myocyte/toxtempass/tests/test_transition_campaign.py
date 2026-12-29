@@ -24,7 +24,6 @@ def campaign(settings, monkeypatch):
         config, "_orcid_transition_end", timezone.now().date() + timedelta(days=90)
     )
     monkeypatch.setattr(config, "_orcid_campaign_enabled", True)
-    monkeypatch.setattr(config, "_orcid_campaign_support", "support@example.org")
     settings.SITE_URL = "https://example.org"
     return PersonFactory(
         email_confirmed_at=None,
@@ -45,8 +44,17 @@ def test_preview_and_launch(campaign, mailoutbox):
     for _ in range(2):
         notifications.run_email_jobs()
     assert [mail.to for mail in mailoutbox] == [[campaign.email]]
+    assert (
+        mailoutbox[0].subject
+        == "[ToxTempAssistant] Please confirm your email and reconnect ORCID"
+    )
+    html = mailoutbox[0].alternatives[0].content
+    assert html.count("background:#0d6efd") == 2
+    assert f'mailto:{config.maintainer_email}' in html
+    assert config.maintainer_email in mailoutbox[0].body
+    assert "<strong>Confirm your email address first</strong>" in html
     for body in (mailoutbox[0].body, mailoutbox[0].alternatives[0].content):
-        assert "not a response to a cybersecurity incident" in body
+        assert "The security of your scientific work is important to us." in body
         assert "Confirm your email" in body and "Reconnect ORCID" in body
         assert "multi-factor authentication" in body
 
@@ -76,6 +84,7 @@ def test_refresh_recipient_at_delivery(campaign, mailoutbox, remaining):
         assert row.status == EmailLog.Status.SKIPPED
         assert not schedule(timezone.now() + timedelta(days=30))
     else:
+        assert ("ORCID" in mailoutbox[0].subject) == (remaining == "orcid")
         for text in (mailoutbox[0].body, mailoutbox[0].alternatives[0].content):
             assert ("Confirm your email" in text) == (remaining == "email")
             assert ("Reconnect ORCID" in text) == (remaining == "orcid")

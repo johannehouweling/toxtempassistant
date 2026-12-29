@@ -1,5 +1,4 @@
 {% extends "allauth/layouts/base.html" %}
-{% load bs6 %}
 {% block head_title %}Two-factor authentication{% endblock %}
 {% block content %}
 <h1>Two-factor authentication</h1>
@@ -7,7 +6,7 @@
 <p>Can’t access your app? Enter one unused recovery code instead.</p>
 <form method="post">
   {% csrf_token %}
-  {% bootstrap_form form %}
+  {% include 'account/code_field.html' with label='Authenticator code' length=6 recovery=True %}
   <button class="btn-solid theme-primary" type="submit">Sign in</button>
   <button class="btn-outline theme-secondary" form="cancel-signin" type="submit">Cancel</button>
 </form>

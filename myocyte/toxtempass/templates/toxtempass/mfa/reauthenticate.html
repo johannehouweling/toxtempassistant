@@ -1,0 +1,9 @@
+{% extends 'account/base_reauthenticate.html' %}
+{% block reauthenticate_content %}
+<p>Enter the six digits from your authenticator app or an unused recovery code.</p>
+<form method="post" action="{% url 'mfa_reauthenticate' %}">
+  {% csrf_token %}{{ redirect_field }}
+  {% include 'account/code_field.html' with label='Authenticator code' length=6 recovery=True %}
+  <button class="btn-solid theme-primary" type="submit">Confirm</button>
+</form>
+{% endblock %}

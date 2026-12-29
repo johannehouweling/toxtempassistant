@@ -454,6 +454,7 @@ if DEBUG and os.getenv("EMAIL_SEND_IN_DEBUG", "false").strip().lower() != "true"
     MAILERS["default"] = {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
 DEFAULT_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "toxtempassistant@rivm.nl")
 EMAIL_SUBJECT_PREFIX = "[ToxTempAssistant] "
+ACCOUNT_EMAIL_SUBJECT_PREFIX = EMAIL_SUBJECT_PREFIX
 
 # Maintainers receiving server error reports (see "mail_admins" in LOGGING).
 ADMINS = [
