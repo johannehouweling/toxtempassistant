@@ -40,6 +40,30 @@ Before upgrading, provision `MFA_ENCRYPTION_KEY` in the deployment secret store,
 3. Sessions expire from login after 7 days for researchers, 24 hours for workspace owners/admins, 12 hours for staff or 8 hours for superusers, whichever is shortest. A role promotion can shorten an existing deadline. After 15 minutes confirm identity again before connecting/disconnecting ORCID or issuing a personal grant or workspace token, then retry the action. API grant lifetimes are independent.
 4. For [#381](https://github.com/johannehouweling/toxtempassistant/issues/381), set `ORCID_TRANSITION_ENABLED=true` only after approving the cohort, dates and mail delivery. `ORCID_TRANSITION_END=2027-04-18` is the proposed last eligible date for everyone (YYYY-MM-DD, inclusive). Replace any earlier draft timestamp before startup. This switch alone does **not** send reminders. Until enabled, and after cutoff, a historical iD alone cannot sign in. Sign in by password and reconnect under Account, or seek assisted recovery. During the window a verified legacy user can instead authorize ORCID, confirm a separate email code and complete any MFA. Established links remain usable independently of the switch.
 
+### Initial production cutover (#391, #392)
+
+**Do not merge until the operator signs off.** A successful push to main can trigger a release. The live ORCID sandbox exercise was deferred, not passed. Rehearse locally with synthetic data, then use a supervised production acceptance window only with explicit approval. Do not register fictional ORCID records in production.
+
+1. Name the release operator, second administrator and support contact. Notify users to save edits and expect a fresh login. Check a recent recoverable backup, privately reconcile any ambiguous emails, and prepare a compatible forward fix. Verify clocks, mail relay delivery to an approved test mailbox and the production ORCID registration. Keep sandbox credentials and DEBUG out of production.
+2. Provision the dedicated key above before startup. Confirm web and worker instances reference the same secret version. Keep recovery copies access-controlled and separate from the database. For rotation, require a reviewed re-encryption procedure tested on an isolated copy, with old and new keys available until all data and retained backups are accounted for. This release does not automate rotation.
+3. For this first cutover only, agree the shared last day, enable reconnection, leave campaign delivery and mandatory staff enrollment off, and run the following **inside a private candidate environment**, using the intended deployment settings. Use an isolated working directory and bypass the normal container startup script so it cannot run migrations. Never print the environment or attach raw logs to GitHub.
+
+```sh
+python3 manage.py check --deploy --fail-level WARNING
+python3 manage.py check_auth_rollout
+```
+
+The second check is an operator preflight, not a permanent startup gate. It expects `ORCID_TRANSITION_ENABLED=true`, `ORCID_CAMPAIGN_ENABLED=false`, `STAFF_MFA_REQUIRED=false`, an unexpired date, production provider settings, HTTPS origin and SMTP configuration. Compare the reported callback with the production registration including `/orcid/callback/`. Neither check validates external credentials, key persistence, mail delivery or database contents. Do not enable campaign mail to test delivery.
+
+4. After approved deployment, verify release health and password access first. With consenting maintainers and a non-confidential test workspace, cancel ORCID once, reconnect an existing account using its registered mailbox, then repeat sign-in. Confirm the same account, scientific attribution, permissions and history. Enroll one authenticator, store recovery codes, and verify password and ORCID MFA after a controlled restart. Keep a second administrator available throughout. Do not unlink a sole sign-in method or change a researcher's account for testing.
+5. Stop on a failed migration, identity mismatch, duplicate account, lost permissions, failed mail or inability to sign in. Pause further enrollment activity and communication, restrict access operationally if needed, and escalate to the release owner. Do not run the old authentication implementation against enrolled accounts. Use a compatible recovery release with the same key. Record only aggregate outcomes, reviewer and date in #391 and #392. Separate approvals are required for #381 and #395.
+
+### Authentication maintenance boundaries (#399)
+
+Allauth owns ORCID OAuth, login stages, TOTP, recovery codes and browser session management. `LoginView` supplies the existing JSON form and safe return URL; signup retains ROR, terms and admission handling. The application still issues confirmation and email-change links through `notifications` and `utilities`; `account` requires proof before switching a pending address. `Person.email_confirmed_at` records actual confirmation. The primary `EmailAddress` projection and allauth confirmation signal bridge both workflows. Staff access rules are not evidence of verification. Keep the bridge until a single write path and parity tests are in place.
+
+Do not remove existing link handlers at cutover. When replacing an issuer, drain queued sends and retries first, keep the route and signing configuration for at least the full lifetime after the last send (currently three days for email links and one hour for password resets), and test both valid and expired links. Preserve applied migrations, Guardian permissions and historical attribution. Retiring this bridge is distinct from removing #381.
+
 ### Combined account campaign (#381)
 
 Both switches default off. Before launch use `python3 manage.py transition_campaign --dry-run --wave 0 --limit 1000` for aggregate counts of up to 1,000 candidates, not a mailing. Repeat for waves 30, 60 and 83. Set the monitored `ORCID_CAMPAIGN_SUPPORT` address and canonical `SITE_URL`. Do not run the old standalone confirmation mailing. Obtain explicit approval for dates, audience and both message formats before setting `ORCID_CAMPAIGN_ENABLED=true` on workers.
@@ -67,7 +91,7 @@ Modify and rename the '.env.dummy'-file to `.env` in same path as the `docker-co
 
 - `DJANGO_DEBUG=false`, `TESTING=false` and `USE_POSTGRES=true` for production. Swarm forces the first two. Use `.env.dummy` only for development and tests.
 - `SECRET_KEY`: a unique, randomly generated Django signing key of at least 50 characters, stored outside source control.
-- `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRECT` to facilitate login via ORCID (see below for details)
+- `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` to facilitate login via ORCID (see below for details)
 - `ALLOWED_HOSTS`: comma-separated exact hostnames (no schemes or wildcards). Include the host used by the container health check.
 - `CSRF_TRUSTED_ORIGINS`: only explicit HTTPS origins if cross-origin form submissions are needed. Set `SITE_URL` to the canonical HTTPS URL.
 - `POSTGRES_HOST` IP address of dedicated Postgres server if available, otherwise postgres_for_django to use postgres included in docker compose (obviously, the postgres server can be taken out of the docker compose if an external server is used)

@@ -432,10 +432,6 @@ class Config:
         'ROR, tick "My organization is not in ROR" and submit again.'
     )
     ror_unmatched_organization_suggestions = 3
-    # ORCID settings
-    _orcid_client_id = os.getenv("ORCID_CLIENT_ID")
-    _orcid_client_secret = os.getenv("ORCID_CLIENT_SECRET")
-
     # ── Password reset rate-limiting ──────────────────────────────────────────
     # Minimum wait in seconds between consecutive reset requests.
     # Index 0 → wait before 2nd attempt, index 1 → before 3rd, etc.
