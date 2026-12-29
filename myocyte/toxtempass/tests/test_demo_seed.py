@@ -13,7 +13,7 @@ from toxtempass.models import (
     Study,
     Subsection,
 )
-from toxtempass.tests.fixtures.factories import PersonFactory
+from toxtempass.tests.fixtures.factories import AdminFactory, PersonFactory
 
 
 @pytest.mark.django_db
@@ -244,7 +244,7 @@ def test_clean_rejects_template_without_question_set():
 def test_admin_can_hide_demos_and_non_admin_cannot(client):
     """?hide_demo hides demo assays for superusers only; for anyone else it is ignored."""
     _create_demo_template()
-    admin = PersonFactory(is_superuser=True, is_staff=True)
+    admin = AdminFactory()
     user = PersonFactory()
     admin_demo = Assay.objects.get(demo_lock=True, study__investigation__owner=admin)
     user_demo = Assay.objects.get(demo_lock=True, study__investigation__owner=user)

@@ -46,8 +46,8 @@ class Config:
     """Put all parameters below here."""
 
     debug = settings.DEBUG
-    # #395: enrollment is always available; enforce only after recovery rehearsal.
-    _staff_mfa_required = False
+    # #395: unenrolled staff and superusers must complete setup before access.
+    _staff_mfa_required = True
 
     # Temporary #381 policy. Enable reconnection at approved cutover; launch mail
     # separately after confirming the support address and reviewing the audience.

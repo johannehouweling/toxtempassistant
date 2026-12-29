@@ -54,7 +54,6 @@ class DeploymentTests(SimpleTestCase):
                 _orcid_transition_enabled=True,
                 _orcid_transition_end=date.max,
                 _orcid_campaign_enabled=False,
-                _staff_mfa_required=False,
             )
         )
         output = StringIO()
@@ -62,7 +61,7 @@ class DeploymentTests(SimpleTestCase):
         self.assertIn("/orcid/callback/", output.getvalue())
         self.assertNotIn("synthetic-secret", output.getvalue())
         for invalid in (
-            {"_staff_mfa_required": True},
+            {"_staff_mfa_required": False},
             {"_orcid_campaign_enabled": True},
             {"_orcid_transition_enabled": False},
             {"_orcid_transition_end": date.min},

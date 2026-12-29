@@ -57,8 +57,10 @@ class Command(BaseCommand):
             config._orcid_transition_end < timezone.now().date()
         ):
             errors.append("Approve and enable an unexpired ORCID transition for cutover")
-        if config._orcid_campaign_enabled or config._staff_mfa_required:
-            errors.append("Keep campaign mail and staff enforcement off at cutover")
+        if config._orcid_campaign_enabled:
+            errors.append("Keep campaign mail off at cutover")
+        if not config._staff_mfa_required:
+            errors.append("Require MFA for staff and superusers at cutover")
         if errors:
             raise CommandError("\n".join(errors))
         self.stdout.write(

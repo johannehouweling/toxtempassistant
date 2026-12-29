@@ -26,15 +26,20 @@ def test_identity_preserves_email_evidence_not_staff_or_orcid():
     assert not user.socialaccount_set.exists()
 
 
-def test_staff_enrollment_and_verification(client, monkeypatch):
-    monkeypatch.setattr(config, "_staff_mfa_required", True)
-    user = PersonFactory(is_staff=True, email_confirmed_at=None)
+@pytest.mark.parametrize("role", ["is_staff", "is_superuser"])
+def test_staff_enrollment_and_verification(client, role):
+    user = PersonFactory(**{role: True}, email_confirmed_at=None)
     client.force_login(user)
     assert client.get(reverse("admin:index")).url == reverse("mfa_index")
     assert client.get(reverse("mfa_index")).status_code == 200
     user.email_confirmed_at = timezone.now()
     user.save(update_fields=["email_confirmed_at"])
     assert client.get(reverse("admin:index")).url == reverse("mfa_activate_totp")
+
+
+def test_researcher_does_not_require_enrollment(client):
+    client.force_login(PersonFactory())
+    assert client.get(reverse("usersessions_list")).status_code == 200
 
 
 def test_researcher_can_reconnect_from_settings(client):
