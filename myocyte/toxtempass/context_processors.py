@@ -23,12 +23,18 @@ def current_url_name(request) -> dict:
     except Exception:
         name = ""
     context = {"current_url_name": name}
-    if name == "mfa_index":
-        if config._orcid_transition_enabled and request.user.legacy_orcid_pending:
-            from .orcid_transition import available
+    if config._orcid_transition_enabled and name in ("mfa_index", "orcid_login"):
+        from .orcid_transition import available
 
-            if available() and request.user.legacy_orcid_pending == request.user.orcid_id:
-                context["transition_last_day"] = config._orcid_transition_end
+        if available() and (
+            name == "orcid_login"
+            or (
+                request.user.legacy_orcid_pending
+                and request.user.legacy_orcid_pending == request.user.orcid_id
+            )
+        ):
+            context["transition_last_day"] = config._orcid_transition_end
+    if name == "mfa_index":
         context["staff_mfa_required"] = config._staff_mfa_required and (
             request.user.is_staff or request.user.is_superuser
         )

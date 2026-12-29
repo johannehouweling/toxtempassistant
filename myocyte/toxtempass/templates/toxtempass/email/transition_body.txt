@@ -10,7 +10,7 @@ We now enforce HTTPS and require secure connections for sign-in cookies. Verifie
 {% endif %}{% if needs_orcid %}Reconnect ORCID by {{ last_day|date:"j F Y" }} to keep signing in with it. Choose Sign in with ORCID, authorize on ORCID and enter the one-time code sent separately to your registered address. You won’t need your ToxTempAssistant password for this transition.
 {{ signin_url }}
 
-After the deadline you can reconnect ORCID from Account after signing in another way.
+If you miss the deadline, sign in with your ToxTempAssistant email and password first. Use “Forgot your password?” if needed. Complete any sign-in checks, then choose Account → Security → Reconnect ORCID and authorize ToxTempAssistant on ORCID. You only need to reconnect once. Your ToxTemps won’t be affected.
 
 {% endif %}{% if launch %}{% if mfa %}Thank you for enabling multi-factor authentication (MFA).{% else %}We recommend multi-factor authentication (MFA) so a password alone isn’t enough. Open Account → Security, connect a free authenticator app and save your recovery codes separately.{% endif %}
 

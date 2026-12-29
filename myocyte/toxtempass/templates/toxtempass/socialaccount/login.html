@@ -6,7 +6,12 @@
 {% if user.is_authenticated %}
 <p>You’ll connect your ORCID iD to <strong>{{ user.email }}</strong> for future sign-ins. On ORCID, check that you’re using the correct researcher account.</p>
 {% else %}
-<p>Sign in on ORCID, then return to ToxTempAssistant. If you’ve used ORCID here before, we may ask for a one-time code sent to your registered email to reconnect your account.</p>
+<p>Sign in on ORCID, then return to ToxTempAssistant.</p>
+{% if transition_last_day %}
+<p>If you need to reconnect, you can use a code sent to your verified email address through {{ transition_last_day|date:"j F Y" }}. After that, sign in with your ToxTempAssistant email and password first, then choose <strong>Account → Security → Reconnect ORCID</strong>.</p>
+{% else %}
+<p>Already connected? Continue below. If you still need to reconnect, <a href="{% url 'login' %}">sign in with your email and password</a> first, then choose <strong>Account → Security → Reconnect ORCID</strong>.</p>
+{% endif %}
 <p>You don’t need a new account to access your existing ToxTemps.</p>
 {% endif %}
 <form method="post">{% csrf_token %}

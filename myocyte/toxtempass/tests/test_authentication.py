@@ -48,6 +48,31 @@ def test_researcher_can_reconnect_from_settings(client):
     assert b"Reconnect ORCID" in client.get(reverse("mfa_index")).content
 
 
+def test_reconnection_guidance_changes_after_deadline(client, monkeypatch):
+    from datetime import date
+
+    user = PersonFactory(orcid_id=ORCID, legacy_orcid_pending=ORCID)
+    monkeypatch.setattr(config, "_orcid_transition_enabled", True)
+    monkeypatch.setattr(config, "_orcid_transition_end", date(2099, 4, 18))
+    assert b"18 April 2099" in client.get(reverse("orcid_login")).content
+    client.force_login(user)
+    page = client.get(reverse("mfa_index")).content.decode()
+    assert "18 April 2099" in page and "Account → Security → Reconnect ORCID" in page
+    client.logout()
+    monkeypatch.setattr(config, "_orcid_transition_end", date(2000, 4, 18))
+    handoff = client.get(reverse("orcid_login")).content
+    assert b"verified email address through" not in handoff
+    assert b"sign in with your email and password" in handoff
+    response = _orcid_callback(client)
+    assert response.status_code == 403
+    assert reverse("password_reset").encode() in response.content
+    client.force_login(user)
+    assert _orcid_callback(client).url == reverse("overview")
+    assert b"Connected to" in client.get(reverse("mfa_index")).content
+    client.logout()
+    assert _orcid_callback(client).url == reverse("overview")
+
+
 @pytest.mark.django_db(transaction=True)
 def test_migration_preserves_existing_person_and_confirmation():
     from django.db import connection
@@ -338,6 +363,7 @@ def test_orcid_reconnection_requires_separate_email_proof(
     assert ("_auth_user_id" in client.session) is not closed
 
 
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("mandatory", [False, True])
 def test_security_settings_and_admin_login(client, monkeypatch, mandatory):
     monkeypatch.setattr(config, "_staff_mfa_required", mandatory)
@@ -369,6 +395,9 @@ def test_security_settings_and_admin_login(client, monkeypatch, mandatory):
     assert result.url == reverse("mfa_view_recovery_codes")
     first = client.get(result.url)
     assert first.status_code == 200
+    assert b"Authenticator app activated" in first.content
+    assert b"A new set of recovery codes" not in first.content
+    assert first.content.count("You won’t see these codes again".encode()) == 1
     assert b'id="recovery_codes"' in first.content
     assert b'id="save-codes"' in first.content
     assert b'id="recovery_codes"' not in client.get(result.url).content

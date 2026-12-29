@@ -1,7 +1,13 @@
 {% extends "allauth/layouts/base.html" %}
 {% block content %}
 <h1>Reconnect ORCID</h1>
-<p>We couldn't finish connecting ORCID. Sign in with your email and password, confirm your email address and choose <strong>Reconnect ORCID</strong> in Account.</p>
+<p>Your existing account and ToxTemps are still there. To use ORCID for sign-in again:</p>
+<ol>
+  <li>Sign in with your ToxTempAssistant email and password. Complete any email or authenticator checks.</li>
+  <li>Open <strong>Account → Security → Reconnect ORCID</strong>.</li>
+  <li>Authorize ToxTempAssistant on ORCID. Next time, you can sign in with ORCID as usual.</li>
+</ol>
 <p>If you no longer have access to your registered email, contact the ToxTempAssistant team. Please don't create a second account.</p>
-<a class="btn-solid theme-primary" href="{% url 'login' %}">Sign in</a>
+<a class="btn-solid theme-primary" href="{% url 'login' %}">Sign in with email</a>
+<a class="btn-outline theme-secondary" href="{% url 'password_reset' %}">Forgot your password?</a>
 {% endblock %}
