@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v4.3.1 (2026-12-29)
+
+### Bug Fixes
+
+- Enforce Django production deployment checks before migrations and test HTTPS behavior
+  ([`7e5d3e6`](https://github.com/johannehouweling/toxtempassistant/commit/7e5d3e6dfd4f0f4f2c005d88647a3539758618f5))
+
+### Documentation
+
+- **terms**: Clarify workspace storage and Zenodo archiving guidance
+  ([`1639004`](https://github.com/johannehouweling/toxtempassistant/commit/163900400405c31849c93ad43272b499d6baf739))
+
+
 ## v4.3.0 (2026-12-21)
 
 ### Features
