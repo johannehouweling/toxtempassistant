@@ -26,15 +26,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from . import config, utilities
+from . import config
 from .models import Person, WorkspaceRole
 
 
 class AccountAdapter(DefaultAccountAdapter):
-    def format_email_subject(self, subject: str) -> str:
-        """Match the campaign's hostname prefix without adding allauth's twice."""
-        return utilities.account_mail_prefix() + str(subject)
-
     def send_mail(self, template_prefix: str, email: str, context: dict) -> None:
         """Use the configured site in the shared email footer."""
         super().send_mail(

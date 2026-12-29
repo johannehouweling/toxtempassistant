@@ -473,16 +473,6 @@ def is_rate_limited(request: HttpRequest, scope: str) -> bool:
     return count > limit
 
 
-def account_mail_prefix() -> str:
-    """Use the configured site, including for mail sent without a web request."""
-    from urllib.parse import urlsplit
-
-    from django.conf import settings
-
-    host = urlsplit(settings.SITE_URL).hostname
-    return f"[{host}] " if host else settings.EMAIL_SUBJECT_PREFIX
-
-
 def absolute_url(path: str) -> str:
     """Return ``path`` prefixed with ``settings.SITE_URL``, for links in emails.
 

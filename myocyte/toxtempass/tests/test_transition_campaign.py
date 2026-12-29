@@ -47,7 +47,7 @@ def test_preview_and_launch(campaign, mailoutbox):
     assert [mail.to for mail in mailoutbox] == [[campaign.email]]
     assert (
         mailoutbox[0].subject
-        == "[example.org] Please confirm your email and reconnect ORCID"
+        == "[ToxTempAssistant] Please confirm your email and reconnect ORCID"
     )
     html = mailoutbox[0].alternatives[0].content
     assert html.count("background:#0d6efd") == 2

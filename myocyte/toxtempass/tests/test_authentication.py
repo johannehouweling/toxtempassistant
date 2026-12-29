@@ -337,7 +337,8 @@ def test_security_notices_have_branded_html_and_text(template, settings):
         "test@example.org",
         {"user_agent": "<browser>", "provider": "ORCID", "ip": "192.0.2.1"},
     )
-    assert notice.subject.startswith("[example.org] ")
+    assert notice.subject.startswith("[ToxTempAssistant] ")
+    assert notice.subject.count("[ToxTempAssistant]") == 1
     assert "192.0.2.1" in notice.body
     html = notice.alternatives[0].content
     assert "The ToxTempAssistant team" in html
@@ -362,7 +363,7 @@ def test_unverified_returning_login_requires_email_proof(client, mailoutbox, set
     assert response.json()["redirect_url"] == reverse("account_confirm_login_code")
     assert "_auth_user_id" not in client.session
     assert mailoutbox[-1].to == [user.email]
-    assert mailoutbox[-1].subject == "[example.org] Sign-In Code"
+    assert mailoutbox[-1].subject == "[ToxTempAssistant] Sign-In Code"
     assert "ABC123" in mailoutbox[-1].body
     assert "ABC123" in mailoutbox[-1].alternatives[0].content
     page = client.get(reverse("account_confirm_login_code"))
