@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v4.3.3 (2026-12-29)
+
+### Bug Fixes
+
+- **export**: The RO-Crate marks an answer as generated only if a drafting run wrote it
+  ([`b6f85c6`](https://github.com/johannehouweling/toxtempassistant/commit/b6f85c647b383ded287ff7ac670dbb628830de0c))
+
+- **mcp**: List the newest question set first
+  ([`02273e7`](https://github.com/johannehouweling/toxtempassistant/commit/02273e7e6dd2a9f381803f909a2bcd4d08a04135))
+
+
 ## v4.3.2 (2026-12-29)
 
 ### Chores
