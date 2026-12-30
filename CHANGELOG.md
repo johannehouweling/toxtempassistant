@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.7.0 (2026-12-30)
+
+### Features
+
+- **account**: Open security and active sessions in a Bootstrap dialog
+  ([`2795478`](https://github.com/johannehouweling/toxtempassistant/commit/27954786922b95ea0fbf9a306c3709bb9e6eda07))
+
+
 ## v4.6.0 (2026-12-30)
 
 ### Features
