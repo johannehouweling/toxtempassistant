@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.6.0 (2026-12-30)
+
+### Features
+
+- **mail**: Enable the account transition campaign on the production site
+  ([`129bdab`](https://github.com/johannehouweling/toxtempassistant/commit/129bdab3c9ab740af7023ee61d6082d15a446fe9))
+
+
 ## v4.5.0 (2026-12-29)
 
 ### Bug Fixes
