@@ -103,8 +103,10 @@ if not (DEBUG or TESTING):
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = True
     SECURE_HSTS_SECONDS = 86400
-    # Host-only rollout. Subdomain coverage and preload need separate approval.
-    SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = False
+    # Browser preload registration requires separate approval.
+    SILENCED_SYSTEM_CHECKS = ["security.W021"]
 
 # Application definition
 
