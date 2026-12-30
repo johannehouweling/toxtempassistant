@@ -2,6 +2,7 @@
 {% block head_title %}Active sessions{% endblock %}
 {% block content %}
 <h1>Active sessions</h1>
+<div data-account-panel="sessions">
 <p>These browsers are signed in to ToxTempAssistant. Signing out other browsers does not revoke desktop MCP access.</p>
 {% for session in sessions %}
   <section class="border-top py-4">
@@ -18,4 +19,5 @@
   {% csrf_token %}
   <button class="btn-outline theme-danger" type="submit">{% if session_count > 1 %}Sign out other browsers{% else %}Sign out of this browser{% endif %}</button>
 </form>
+</div>
 {% endblock %}

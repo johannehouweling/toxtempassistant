@@ -15,6 +15,22 @@ pytestmark = pytest.mark.django_db
 PANES = ("userMenuWorkspaces", "userMenuAccount", "userMenuSettings", "userMenuPrivacy")
 
 
+def test_account_dialog_links_keep_direct_pages(client):
+    from bs4 import BeautifulSoup
+
+    menu = BeautifulSoup(_menu(client, PersonFactory()), "html.parser")
+    assert menu.select_one("dialog#accountSecurityDialog")
+    links = menu.select('#userMenuAccount a[data-bs-target="#accountSecurityDialog"]')
+    assert [link["href"] for link in links] == [
+        reverse("mfa_index"),
+        reverse("usersessions_list"),
+    ]
+    for link, panel in zip(links, ["security", "sessions"], strict=True):
+        assert link["aria-haspopup"] == "dialog"
+        page = BeautifulSoup(client.get(link["href"]).content, "html.parser")
+        assert page.select_one(f'main [data-account-panel="{panel}"]')
+
+
 def _menu(client, user, models=None, allowed=None):
     """Return the page HTML from the user menu onwards, optionally with fake models.
 
