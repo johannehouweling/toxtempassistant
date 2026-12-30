@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.8.0 (2026-12-30)
+
+### Features
+
+- **errors**: Share standalone Bootstrap 6 pages across Django and gateway outages
+  ([`a171b3a`](https://github.com/johannehouweling/toxtempassistant/commit/a171b3a96b53ea62ef36a92c6f9b622df7484190))
+
+
 ## v4.7.1 (2026-12-30)
 
 ### Bug Fixes
