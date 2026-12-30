@@ -1,0 +1,31 @@
+# Optional Traefik v3 file-provider configuration. Install only after confirming
+# service names, network and router priorities with the cluster owner.
+http:
+  routers:
+    tta-browser:
+      rule: &ttaDocuments 'Host(`toxtempassistant.vhp4safety.nl`) && (Method(`GET`) || Method(`HEAD`)) && Header(`Sec-Fetch-Dest`, `document`) && HeaderRegexp(`Accept`, `text/html`) && !PathPrefix(`/api/`) && !PathPrefix(`/account/mcp/`) && !PathRegexp(`/(export|download|files)(/|$)`)'
+      entryPoints: [websecure]
+      tls: {certResolver: letsencrypt}
+      service: toxtempassistant@swarm
+      middlewares: [tta-errors]
+    tta-unavailable:
+      rule: *ttaDocuments
+      priority: 1
+      entryPoints: [websecure]
+      tls: {certResolver: letsencrypt}
+      service: static-errors
+      middlewares: [tta-outage-path]
+  middlewares:
+    tta-outage-path:
+      replacePath:
+        path: /toxtempassistant/unavailable
+    tta-errors:
+      errors:
+        status: ['502-504']
+        service: static-errors
+        query: '/toxtempassistant/{status}.html'
+  services:
+    static-errors:
+      loadBalancer:
+        servers:
+          - url: http://static-errors:8080

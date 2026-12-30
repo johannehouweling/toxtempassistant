@@ -28,11 +28,24 @@ from django.contrib.auth.views import (
 )
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from toxtempass import account, api, authentication, email_previews, mcp_api, seo, views
+from toxtempass import (
+    account,
+    api,
+    authentication,
+    email_previews,
+    error_views,
+    mcp_api,
+    seo,
+    views,
+)
 
 from myocyte import settings
 
 admin.site.login = secure_admin_login(admin.site.login)
+handler400 = error_views.bad_request
+handler403 = error_views.forbidden
+handler404 = error_views.not_found
+handler500 = error_views.server_error
 
 urlpatterns = [
     path("account/security/", include("allauth.mfa.urls")),
@@ -138,6 +151,7 @@ urlpatterns += [
     # Staff KPI dashboard (aggregates only — see toxtempass/stats.py)
     path("stats/", views.stats_dashboard, name="stats_dashboard"),
     path("email-previews/", email_previews.index, name="email_previews"),
+    path("error-previews/", error_views.previews, name="error_previews"),
     path("stats/data.json", views.stats_data, name="stats_data"),
     path("stats/export.csv", views.stats_export_csv, name="stats_export_csv"),
     # User preferences

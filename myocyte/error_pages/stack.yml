@@ -1,0 +1,13 @@
+# Deploy separately from Django; never expose a host port or public router.
+services:
+  static-errors:
+    image: ${ERROR_IMAGE}
+    networks: [core]
+    deploy:
+      labels:
+        - traefik.enable=false
+      restart_policy:
+        condition: on-failure
+networks:
+  core:
+    external: true

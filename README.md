@@ -108,7 +108,47 @@ Before deploying, verify that only the trusted reverse proxy can reach Gunicorn 
 
 The non-test container runs `python3 manage.py check --deploy --fail-level WARNING` before migrations. Run the same check with the intended release configuration before rollout; fix any errors or remaining warnings rather than bypassing it. For local HTTP development use Django's development server with `DJANGO_DEBUG=true`, not the production entrypoint.
 
-The easier way to spin up the server is by using our docker compose file, if you are using an external PostGres Server, it is best to remove the postgres portion and its network from the docker-file. 
+### Browser errors and the optional shared static service
+
+Django uses the standalone renderer in `myocyte/error_pages/` for browser errors
+(400, 403, CSRF, 404 and 500). Test with `DEBUG=False` or use **Settings → Error
+page previews** as staff. Explicit view responses, including API/MCP payloads,
+are not rewritten. The renderer never reads the request, session or database.
+Edit the copy in `__init__.py`, the layout in `page.html` and the inline artwork
+in the SVG files there. From `myocyte/`, run `npm run build:errors` after a
+Bootstrap or `scss/errors.scss` change and commit the CSS. `python -m error_pages
+/tmp/tta-pages` exports identical standalone pages with no Django dependencies.
+
+**Cluster operator step, independent of the Django deployment:** if the cluster
+already has a static error service, install those files under its `toxtempassistant/`
+directory. Otherwise build the separate image from the repository root using
+`docker build -f myocyte/error_pages/Dockerfile -t "$ERROR_IMAGE" .` with an
+approved versioned registry tag. Publish that image, then use `docker stack deploy
+-c myocyte/error_pages/stack.yml errors` with `ERROR_IMAGE` exported on the manager.
+It exposes no public port. Check `static-errors:8080` resolves on `core` from
+Traefik (use the stack-qualified name if needed). Update this image separately
+when designs change; never take it down as part of a Django restart.
+
+Review `myocyte/error_pages/traefik.example.yml` before installing it in the
+Traefik v3 dynamic file provider. Confirm the resolver, provider-qualified
+service, router priorities and **all existing access and header middleware**:
+the browser router must carry the same protections as the original router.
+Keep the existing Swarm router for non-document requests. The file router
+handles only this hostname's GET/HEAD HTML navigations and intercepts 502–504, not
+Django's 404s. The priority-1 router serves a 503 when the Swarm router disappears.
+Unmatched hostnames stay unbranded. Other apps can mount their own read-only
+`/srv/errors/<app>/` directories and use their own host rules and fixed query
+paths. Never install a cluster-wide branded catch-all. The static server is for
+trusted, public, self-contained HTML only (no request logs, secrets or scripts).
+
+Verify normal 200/404 responses, status preservation during a simulated outage,
+other hostnames, API/JSON and download traffic before rollout. To revert, remove
+only the new dynamic routes and middleware before stopping the static service.
+If Traefik, TLS or the cluster itself is unavailable, neither service can help.
+
+### Local Compose setup
+
+The easier way to spin up the server is by using our docker compose file, if you are using an external Postgres Server, it is best to remove the postgres portion and its network from the docker-file.
 ```bash
 docker compose -f docker-compose.yml up
 ```
