@@ -1,0 +1,5 @@
+// Only the Bootstrap 6 foundations and controls needed during an outage.
+@use 'bootstrap/scss/root';
+@use 'bootstrap/scss/content/reboot';
+@use 'bootstrap/scss/buttons/button';
+@use 'bootstrap/scss/helpers/theme-colors';

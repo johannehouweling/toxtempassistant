@@ -4,7 +4,8 @@
   "private": true,
   "description": "ToxTempAssistant's build of Bootstrap 6 (compiled to static/toxtempass/bootstrap.min.css).",
   "scripts": {
-    "build:css": "sass --quiet-deps --load-path=node_modules --style=expanded --no-charset --no-source-map scss/bootstrap.scss | postcss --no-map | lightningcss --minify -o toxtempass/static/toxtempass/bootstrap.min.css"
+    "build:css": "sass --quiet-deps --load-path=node_modules --style=expanded --no-charset --no-source-map scss/bootstrap.scss | postcss --no-map | lightningcss --minify -o toxtempass/static/toxtempass/bootstrap.min.css",
+    "build:errors": "sass --quiet-deps --load-path=node_modules --no-charset --no-source-map scss/errors.scss | postcss --no-map | lightningcss --minify -o error_pages/bootstrap.min.css"
   },
   "devDependencies": {
     "autoprefixer": "^10.4.21",

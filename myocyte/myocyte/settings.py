@@ -173,6 +173,7 @@ STORAGES = {
 ANONYMOUS_USER_ID = -1
 
 ROOT_URLCONF = "myocyte.urls"
+CSRF_FAILURE_VIEW = "toxtempass.error_views.csrf_failure"
 
 TEMPLATES = [
     {

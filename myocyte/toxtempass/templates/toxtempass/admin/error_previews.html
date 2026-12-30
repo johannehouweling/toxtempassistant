@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Error page previews · ToxTempAssistant{% endblock %}
+{% block page_body %}
+<main>
+  <h1>Error page previews</h1>
+  <p>These samples don’t raise errors or send alerts. Links are disabled.</p>
+  <form method="get" class="d-flex flex-wrap gap-3 align-items-center mb-4">
+    <label for="page">Page</label>
+    <select class="form-select" style="max-width: min(100%, 29rem)" name="page" id="page">
+      {% for number, details in pages.items %}
+      <option value="{{ number }}" {% if key == number %}selected{% endif %}>{% if number == 'csrf' %}403 CSRF{% else %}{{ number }}{% endif %} · {{ details.0 }}</option>
+      {% endfor %}
+    </select>
+    <label><input type="checkbox" name="mobile" value="1" {% if request.GET.mobile %}checked{% endif %}> Mobile width</label>
+    <button class="btn-solid theme-primary">Preview</button>
+  </form>
+  <iframe class="d-block mx-auto border rounded" style="width:100%;max-width:{% if request.GET.mobile %}375px{% else %}1100px{% endif %};height:70vh" inert sandbox title="Error {{ key }} preview" srcdoc="{{ document|force_escape }}"></iframe>
+</main>
+{% endblock %}

@@ -13,7 +13,7 @@ def test_integrity_checked_cdn_urls_pin_an_exact_version():
     matching, and the browser silently drops the file (all icons vanished once)."""
     pages = [
         *(MYOCYTE / "toxtempass" / "templates").rglob("*.html"),
-        *(MYOCYTE / "dockerfiles" / "nginx" / "error_pages").glob("*.html"),
+        *(MYOCYTE / "error_pages").glob("*.html"),
     ]
     urls = [
         URL.search(tag).group(1)
