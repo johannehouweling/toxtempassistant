@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.8.1 (2026-12-30)
+
+### Bug Fixes
+
+- **security**: Increase host-only HSTS to one day
+  ([`7984d01`](https://github.com/johannehouweling/toxtempassistant/commit/7984d0153361b81dc046e10c7b3cc8f5b1bb601a))
+
+
 ## v4.8.0 (2026-12-30)
 
 ### Features
