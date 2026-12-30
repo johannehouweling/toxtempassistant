@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.7.1 (2026-12-30)
+
+### Bug Fixes
+
+- **security**: Increase host-only HSTS to one hour
+  ([`a1744a7`](https://github.com/johannehouweling/toxtempassistant/commit/a1744a723d7378fa52c030bb45a5a4ab5380eded))
+
+
 ## v4.7.0 (2026-12-30)
 
 ### Features
