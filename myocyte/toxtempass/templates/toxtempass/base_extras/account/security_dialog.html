@@ -1,0 +1,64 @@
+<dialog class="dialog dialog-scrollable" id="accountSecurityDialog" aria-labelledby="accountSecurityTitle">
+  <div class="dialog-header">
+    <h2 class="dialog-title" id="accountSecurityTitle">Account security</h2>
+    <button type="button" class="btn-close" data-bs-dismiss="dialog" aria-label="Close"></button>
+  </div>
+  <div class="dialog-body" style="overflow-wrap:anywhere">
+    <p role="status" class="mb-0"></p>
+    <div data-panel-content></div>
+  </div>
+  <div class="dialog-footer">
+    <a class="me-auto" data-full-page>Open full page</a>
+    <button type="button" class="btn-solid theme-secondary" data-bs-dismiss="dialog">Close</button>
+  </div>
+</dialog>
+<script>
+(() => {
+  const dialog = document.getElementById('accountSecurityDialog');
+  const title = dialog.querySelector('.dialog-title');
+  const status = dialog.querySelector('[role="status"]');
+  const content = dialog.querySelector('[data-panel-content]');
+  const fullPage = dialog.querySelector('[data-full-page]');
+  const sessions = "{% url 'usersessions_list' %}";
+  const security = "{% url 'mfa_index' %}";
+  let pending;
+
+  async function load(path) {
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    const isSessions = path === sessions;
+    title.textContent = isSessions ? 'Active sessions' : 'Account security';
+    fullPage.href = path;
+    content.replaceChildren();
+    status.textContent = 'Loading…';
+    try {
+      const response = await fetch(path, {signal: controller.signal, cache: 'no-store', redirect: 'error'});
+      if (!response.ok) throw new Error();
+      // Reuse only the authenticated allauth panel, never the page shell or scripts.
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const panel = page.querySelector(isSessions ? 'main [data-account-panel="sessions"]' : 'main [data-account-panel="security"]');
+      if (!panel) throw new Error();
+      if (controller.signal.aborted) return;
+      panel.querySelectorAll('h2').forEach(heading => heading.classList.add('fs-lg'));
+      content.replaceChildren(document.importNode(panel, true));
+      status.textContent = '';
+      content.querySelector('[data-review-sessions]')?.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        dialog.querySelector('.btn-close').focus();
+        load(sessions);
+      });
+    } catch {
+      if (!controller.signal.aborted) status.textContent = 'Could not load this view. Open the full page to try again.';
+    }
+  }
+  dialog.addEventListener('show.bs.dialog', event => {
+    load(event.relatedTarget?.pathname === sessions ? sessions : security);
+  });
+  dialog.addEventListener('hidden.bs.dialog', () => {
+    pending?.abort();
+    content.replaceChildren();
+  });
+})();
+</script>

@@ -1,11 +1,12 @@
 {% extends "allauth/layouts/base.html" %}
 {% block content %}
 <h1>Account security</h1>
+<div data-account-panel="security">
 <div class="d-flex flex-wrap align-items-center gap-2"><strong>{{ user.email }}</strong>
 {% if user.email_confirmed_at %}
   <span class="small fg-success">Email verified</span>
 {% else %}
-  <p class="alert theme-warning">Verify your email using the link above before setting up an authenticator.</p>
+  <p class="alert theme-warning">Use the verification link sent to your email before setting up an authenticator.</p>
 {% endif %}
 </div>
 <section class="border-top mt-5 pt-5">
@@ -39,6 +40,7 @@
     <a class="btn-sm btn-outline theme-secondary" href="{% url 'orcid_login' %}">Connect ORCID</a>
   {% endif %}
 </section>
-<div class="border-top mt-5 pt-5"><a href="{% url 'usersessions_list' %}">Review active sessions</a></div>
+<div class="border-top mt-5 pt-5"><a data-review-sessions href="{% url 'usersessions_list' %}">Review active sessions</a></div>
 {% endif %}
+</div>
 {% endblock %}

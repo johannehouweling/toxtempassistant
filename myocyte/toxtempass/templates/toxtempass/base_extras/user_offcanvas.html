@@ -124,8 +124,8 @@
             {# Then what you can do, as buttons as wide as the tab. #}
             <div class="mt-5">
                 <div class="d-grid gap-2 mb-3">
-                    <a class="btn-sm btn-outline theme-secondary" href="{% url 'mfa_index' %}">Security · Two-factor authentication</a>
-                    <a class="btn-sm btn-outline theme-secondary" href="{% url 'usersessions_list' %}">Active sessions</a>
+                    <a class="btn-sm btn-outline theme-secondary js-open-dialog" href="{% url 'mfa_index' %}" data-bs-target="#accountSecurityDialog" aria-haspopup="dialog">Security · Two-factor authentication</a>
+                    <a class="btn-sm btn-outline theme-secondary js-open-dialog" href="{% url 'usersessions_list' %}" data-bs-target="#accountSecurityDialog" aria-haspopup="dialog">Active sessions</a>
                 </div>
                 {% if not user.orcid_id %}
                 <div class="d-grid mb-3">
@@ -489,6 +489,7 @@
 </dialog>
 
 {% include "base_extras/mcp_access.html" %}
+{% include "base_extras/account/security_dialog.html" %}
 {# The workspace dialogs sit outside the menu: a closed Bootstrap 6 dialog keeps #}
 {# its place in the layout (it is only made invisible), so inside the menu's     #}
 {# scrolling body they would give it a scrollbar with nothing to scroll to.      #}
@@ -883,9 +884,13 @@
             // data-bs-toggle="dialog": from inside an open drawer Bootstrap would
             // swap the menu out instead.
             document.querySelectorAll("#offcanvasUser .js-open-dialog").forEach((btn) => {
-                btn.addEventListener("click", function () {
+                btn.addEventListener("click", function (event) {
                     const target = document.querySelector(btn.dataset.bsTarget);
-                    if (!target) return;
+                    if (!target || !window.bootstrap?.Dialog) return;
+                    if (btn.matches('a')) {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                    }
                     // Back to the button on close, so focus (and Escape) is in the menu again.
                     target.addEventListener("hidden.bs.dialog", () => btn.focus(), { once: true });
                     bootstrap.Dialog.getOrCreateInstance(target).show(btn);
