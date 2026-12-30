@@ -102,7 +102,7 @@ if not (DEBUG or TESTING):
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = True
-    SECURE_HSTS_SECONDS = 300
+    SECURE_HSTS_SECONDS = 3600
     # Host-only rollout. Subdomain coverage and preload need separate approval.
     SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
 
