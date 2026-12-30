@@ -104,7 +104,7 @@ Modify and rename the '.env.dummy'-file to `.env` in same path as the `docker-co
 - `MINIO_ROOT_USER` MinIO *admin console* username (root/admin account).
 - `MINIO_ROOT_PASSWORD` MinIO *admin console* password (root/admin account
 
-Before deploying, verify that only the trusted reverse proxy can reach Gunicorn and that it replaces `X-Forwarded-Proto` with the original scheme. Verify HTTPS and certificate renewal before rollout. Production redirects HTTP to HTTPS and requires HTTPS for session and CSRF cookies. HSTS starts at five minutes for the application host only; Django warnings W005 and W021 are intentionally silenced because subdomains and preload require separate approval.
+Before deploying, verify that only the trusted reverse proxy can reach Gunicorn and that it replaces `X-Forwarded-Proto` with the original scheme. Verify HTTPS and certificate renewal before rollout. Production redirects HTTP to HTTPS and requires HTTPS for session and CSRF cookies. Django sets HSTS for one hour on the application host only. After deployment, verify a single `Strict-Transport-Security: max-age=3600` response header. Django warnings W005 and W021 are intentionally silenced because subdomains and preload require separate approval.
 
 The non-test container runs `python3 manage.py check --deploy --fail-level WARNING` before migrations. Run the same check with the intended release configuration before rollout; fix any errors or remaining warnings rather than bypassing it. For local HTTP development use Django's development server with `DJANGO_DEBUG=true`, not the production entrypoint.
 
