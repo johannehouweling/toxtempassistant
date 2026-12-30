@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.8.2 (2026-12-30)
+
+### Bug Fixes
+
+- **security**: Extend one-day HSTS to application subdomains
+  ([`e714377`](https://github.com/johannehouweling/toxtempassistant/commit/e7143774837679adc80771a68efe49d791b10cf3))
+
+
 ## v4.8.1 (2026-12-30)
 
 ### Bug Fixes
