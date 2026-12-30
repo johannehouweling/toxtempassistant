@@ -97,7 +97,7 @@ class DeploymentTests(SimpleTestCase):
         )
         response = client.get("/probe/", HTTP_X_FORWARDED_PROTO="https")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Strict-Transport-Security"], "max-age=3600")
+        self.assertEqual(response["Strict-Transport-Security"], "max-age=86400")
         for name in (settings.SESSION_COOKIE_NAME, settings.CSRF_COOKIE_NAME):
             self.assertTrue(response.cookies[name]["secure"])
         self.assertTrue(response.cookies[settings.SESSION_COOKIE_NAME]["httponly"])
