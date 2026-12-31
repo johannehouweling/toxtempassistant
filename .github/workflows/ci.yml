@@ -51,6 +51,18 @@ jobs:
       - name: Set up Docker
         uses: docker/setup-docker-action@v4
 
+      - name: Validate independent Traefik error stack and static pages
+        env:
+          ERROR_IMAGE: toxtempassistant-errors:ci
+        run: |
+          docker stack config -c myocyte/error_pages/stack.yml >/dev/null
+          docker build -t "$ERROR_IMAGE" -f myocyte/error_pages/Dockerfile .
+          docker run --rm --network none "$ERROR_IMAGE" nginx -t
+          docker run --rm --network none "$ERROR_IMAGE" sh -ec '
+            for status in 502 503 504; do
+              test -s "/srv/errors/toxtempassistant/$status.html"
+            done'
+
       - name: Build Docker image
         run: |
           export GIT_HASH=$(git rev-parse HEAD)
