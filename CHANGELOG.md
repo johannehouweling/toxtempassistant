@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v4.9.0 (2026-12-31)
+
+### Bug Fixes
+
+- **errors**: Use the release GIT_TAG for the static Swarm image
+  ([`1d86194`](https://github.com/johannehouweling/toxtempassistant/commit/1d861943d70ef02e962971737d35760ff621bd79))
+
+### Features
+
+- **errors**: Route browser outages through an independent Traefik Swarm stack
+  ([`ffd5e65`](https://github.com/johannehouweling/toxtempassistant/commit/ffd5e65bf1d495dfe633c282866b7b9981e4c683))
+
+
 ## v4.8.3 (2026-12-31)
 
 ### Bug Fixes
