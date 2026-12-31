@@ -26,6 +26,10 @@ jobs:
           - image: toxtempassistant
             dockerfile: myocyte/dockerfiles/djangoapp/Dockerfile
             description: "ToxTempAssistant — LLM-assisted ToxTemp drafting"
+          # Independent Swarm stack; publishing does not activate routing.
+          - image: toxtempassistant-errors
+            dockerfile: myocyte/error_pages/Dockerfile
+            description: "ToxTempAssistant static gateway error pages"
           - image: toxtempassistant-backup
             dockerfile: myocyte/dockerfiles/backup-scheduler/Dockerfile
             description: "ToxTempAssistant backup scheduler"
@@ -83,7 +87,7 @@ jobs:
     permissions:
       contents: read   # PA_TOKEN drives `gh release`; GITHUB_TOKEN perms unused
     steps:
-      # Create the GitHub Release once both images are up. Using PA_TOKEN (not
+      # Create the GitHub Release once all images are up. Using PA_TOKEN (not
       # the default GITHUB_TOKEN) so the resulting `release: published` event
       # fires `deploy.yml` — releases created by GITHUB_TOKEN don't trigger
       # downstream workflows.

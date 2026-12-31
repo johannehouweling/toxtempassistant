@@ -119,24 +119,40 @@ in the SVG files there. From `myocyte/`, run `npm run build:errors` after a
 Bootstrap or `scss/errors.scss` change and commit the CSS. `python -m error_pages
 /tmp/tta-pages` exports identical standalone pages with no Django dependencies.
 
-**Cluster operator step, independent of the Django deployment:** if the cluster
-already has a static error service, install those files under its `toxtempassistant/`
-directory. Otherwise build the separate image from the repository root using
-`docker build -f myocyte/error_pages/Dockerfile -t "$ERROR_IMAGE" .` with an
-approved versioned registry tag. Publish that image, then use `docker stack deploy
--c myocyte/error_pages/stack.yml errors` with `ERROR_IMAGE` exported on the manager.
-It exposes no public port. Check `static-errors:8080` resolves on `core` from
-Traefik (use the stack-qualified name if needed). Update this image separately
-when designs change; never take it down as part of a Django restart.
+**Traefik v3 gateway pages — separate operator deployment.** Tagged builds
+publish `ghcr.io/johannehouweling/toxtempassistant-errors` alongside Django.
+The main deploy workflow does not touch this stack. On the Swarm manager, use
+a checkout of the matching release containing this stack. Confirm the image
+is readable by the cluster and that the stack name `tta-errors` is reserved
+for this deployment. Do not also install the previous file-provider example.
 
-Review `myocyte/error_pages/traefik.example.yml` before installing it in the
-Traefik v3 dynamic file provider. Confirm the resolver, provider-qualified
-service, router priorities and **all existing access and header middleware**:
-the browser router must carry the same protections as the original router.
-Keep the existing Swarm router for non-document requests. The file router
-handles only this hostname's GET/HEAD HTML navigations and intercepts 502–504, not
-Django's 404s. The priority-1 router serves a 503 when the Swarm router disappears.
-Unmatched hostnames stay unbranded. Other apps can mount their own read-only
+Before activation confirm the shared `core` network, Swarm provider, `websecure`
+entrypoint, `letsencrypt` resolver and `toxtempassistant` Traefik service match
+`docker-stack.yml`. The more specific browser router does **not** inherit
+router-level middleware: mirror any additional cluster access/header policies
+on both routes before deploying. Leave entrypoint protections in place.
+
+```bash
+# From the release checkout on the manager; use the published tag, not latest.
+export GIT_TAG="$(git describe --tags --exact-match --match 'v*')"
+docker stack config -c myocyte/error_pages/stack.yml
+docker stack deploy -c myocyte/error_pages/stack.yml tta-errors
+docker stack services tta-errors
+```
+
+Expect two healthy replicas and no published port. The stack labels register
+both routers via Swarm; no dynamic file edit or Traefik restart is required.
+Only GET/HEAD HTML document navigations for the application host qualify.
+API, MCP, export, download, file and AJAX requests stay on the original route.
+Verify home, Django's own 404 and response headers after activation. In an
+isolated rehearsal check 502–504 substitution and the priority-1 503 fallback
+when the app router disappears. Do not stop production to test outages.
+
+To refresh the design, redeploy this stack with the new versioned image.
+To undo activation, `docker stack rm tta-errors` removes only this dedicated
+stack and its routers; the original Django host router stays in place.
+
+Other apps can mount their own read-only
 `/srv/errors/<app>/` directories and use their own host rules and fixed query
 paths. Never install a cluster-wide branded catch-all. The static server is for
 trusted, public, self-contained HTML only (no request logs, secrets or scripts).

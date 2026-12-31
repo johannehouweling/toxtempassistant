@@ -1,13 +1,45 @@
-# Deploy separately from Django; never expose a host port or public router.
+# Deploy independently of Django. Traefik v3 discovers service labels on core.
 services:
   static-errors:
-    image: ${ERROR_IMAGE}
+    image: ghcr.io/johannehouweling/toxtempassistant-errors:${GIT_TAG:?Set GIT_TAG to a published release tag}
     networks: [core]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/toxtempassistant/503.html"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     deploy:
+      replicas: 2
+      update_config:
+        order: start-first
+        failure_action: rollback
       labels:
-        - traefik.enable=false
-      restart_policy:
-        condition: on-failure
+        traefik.enable: "true"
+        traefik.swarm.network: core
+        traefik.http.services.tta-static.loadbalancer.server.port: "8080"
+        # More specific than the app's host-only router. Leave the original
+        # router intact for APIs, downloads, AJAX and form submissions.
+        traefik.http.routers.tta-browser.rule: &documents >-
+          Host(`toxtempassistant.vhp4safety.nl`) && (Method(`GET`) || Method(`HEAD`)) &&
+          Header(`Sec-Fetch-Dest`, `document`) && HeaderRegexp(`Accept`, `text/html`) &&
+          !Header(`X-Requested-With`, `XMLHttpRequest`) &&
+          !PathRegexp(`^/(api|account/mcp)(/|$$)`) && !PathRegexp(`/(export|download|files)(/|$$)`)
+        traefik.http.routers.tta-browser.entrypoints: websecure
+        traefik.http.routers.tta-browser.tls.certresolver: letsencrypt
+        traefik.http.routers.tta-browser.service: toxtempassistant
+        traefik.http.routers.tta-browser.middlewares: tta-errors
+        traefik.http.middlewares.tta-errors.errors.status: "502-504"
+        traefik.http.middlewares.tta-errors.errors.service: tta-static
+        traefik.http.middlewares.tta-errors.errors.query: /toxtempassistant/{status}.html
+        # If Django's Swarm service disappears, the browser router is invalid.
+        # Keep this fallback below the ordinary Django host router.
+        traefik.http.routers.tta-unavailable.rule: *documents
+        traefik.http.routers.tta-unavailable.priority: "1"
+        traefik.http.routers.tta-unavailable.entrypoints: websecure
+        traefik.http.routers.tta-unavailable.tls.certresolver: letsencrypt
+        traefik.http.routers.tta-unavailable.service: tta-static
+        traefik.http.routers.tta-unavailable.middlewares: tta-outage-path
+        traefik.http.middlewares.tta-outage-path.replacepath.path: /toxtempassistant/unavailable
 networks:
   core:
     external: true
