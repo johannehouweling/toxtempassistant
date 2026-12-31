@@ -1,0 +1,97 @@
+name: Deploy error pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release with an errors image (e.g. v4.9.1)
+        required: true
+        type: string
+      apply:
+        description: Deploy tta-errors after verifying middleware parity and no conflicting routes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tgx1-error-pages
+  cancel-in-progress: false
+
+jobs:
+  errors:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: tgx1-server
+    timeout-minutes: 10
+    env:
+      GIT_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Require a published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GIT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          gh release view "$GIT_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            | jq -e '.isDraft == false and .isPrerelease == false'
+
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+          sparse-checkout: myocyte/error_pages
+
+      - name: Check tagged stack and published image
+        run: |
+          docker stack config -c myocyte/error_pages/stack.yml
+          docker manifest inspect "ghcr.io/johannehouweling/toxtempassistant-errors:$GIT_TAG" >/dev/null
+
+      - name: Verify manager and routing, optionally deploy only tta-errors
+        env:
+          DEPLOY_KEY: ${{ secrets.TGX1_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ vars.TGX1_KNOWN_HOSTS }}
+          MANAGER: ${{ vars.TGX1_USERNAME }}@${{ vars.TGX1_IP_ADDRESS }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -euo pipefail
+          : "${KNOWN_HOSTS:?Configure the verified manager SSH known_hosts entry first}"
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          unset DEPLOY_KEY
+          trap 'rm -f ~/.ssh/id_ed25519' EXIT
+          export DOCKER_HOST="ssh://$MANAGER"
+          stack=myocyte/error_pages/stack.yml
+          docker info -f '{{.Swarm.ControlAvailable}}' | grep -x true
+          docker network inspect core -f '{{.Driver}}' | grep -x overlay
+          docker service inspect toxtempass_djangoapp -f '{{json .Spec.Labels}}' | jq -e '
+            .["traefik.http.routers.toxtempassistant.rule"] == "Host(`toxtempassistant.vhp4safety.nl`)" and
+            .["traefik.http.routers.toxtempassistant.entrypoints"] == "websecure" and
+            .["traefik.http.routers.toxtempassistant.tls.certresolver"] == "letsencrypt" and
+            .["traefik.http.services.toxtempassistant.loadbalancer.server.port"] == "8000" and
+            (keys | all(test("^traefik.http.routers.toxtempassistant.(middlewares|priority|service|tls.options)$"; "i") | not))' \
+            || { echo 'Review live router labels before enabling the fallback.'; exit 1; }
+          service=tta-errors_static-errors
+          image="ghcr.io/johannehouweling/toxtempassistant-errors:$GIT_TAG"
+          docker service ls --filter label=com.docker.stack.namespace=tta-errors --format '{{.Name}} {{.Image}}' \
+            | awk 'NF && ($1 != "tta-errors_static-errors" || $2 !~ /^ghcr.io\/johannehouweling\/toxtempassistant-errors:/) {exit 1} {print}'
+          if [[ "$APPLY" != true ]]; then
+            echo 'Preflight only. No services changed.'
+            exit 0
+          fi
+          docker stack deploy --resolve-image always -c "$stack" tta-errors
+          for i in {1..36}; do
+            state=$(docker service inspect "$service" -f '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}')
+            case "$state" in paused|rollback*) echo "$state"; exit 1;; esac
+            actual=$(docker service inspect "$service" -f '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
+            replicas=$(docker service ls --filter "name=${service}" --format '{{.Replicas}}')
+            if [[ "$replicas" == 2/2 && "${actual%@*}" == "$image" && ( -z "$state" || "$state" == completed ) ]]; then
+              echo "Both replicas running $image. Verify browser routing and headers."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Error stack did not converge within three minutes.'
+          exit 1
