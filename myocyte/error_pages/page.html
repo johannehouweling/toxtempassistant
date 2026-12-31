@@ -7,21 +7,20 @@
   <title>$code · $title — ToxTempAssistant</title>
   <style>$css</style>
   <style>
-    body { min-height:100svh; display:flex; flex-direction:column; margin:0; padding:clamp(1rem,4vw,3rem); background:light-dark(#f8fafc,#101828); color:light-dark(#162748,#ecf4ff); font-family:system-ui,sans-serif }
+    body { min-height:100svh; display:flex; flex-direction:column; margin:0; padding:clamp(1rem,4vw,3rem); background:var(--bs-bg-body); color:var(--bs-fg-body); font-family:system-ui,sans-serif }
     header,main,footer { width:min(100%,60rem); margin-inline:auto }
     header a { display:inline-flex; align-items:center; color:inherit; font-size:1.4rem; text-decoration:none; letter-spacing:-.04em }
-    header svg { width:1.65em; height:1.65em; margin-right:.4em; color:light-dark(#165ec8,#85baff) }
+    header svg { width:1.65em; height:1.65em; margin-right:.4em; color:var(--bs-primary-base) }
     main { margin-block:auto; padding-block:3rem; display:grid; grid-template-columns:1.35fr 1fr; gap:4%; align-items:center }
     h1 { font-size:clamp(2.2rem,5vw,3.7rem); font-weight:720; line-height:1.06; letter-spacing:-.045em; margin:.45em 0; text-wrap:balance }
     p { font-size:1.1rem; line-height:1.65; margin:0 0 1.8rem; max-width:46ch }
-    .status { font:600 1rem ui-monospace,monospace; color:light-dark(#1457b8,#9ac5ff); letter-spacing:.06em }
-    .art { width:100%; max-width:24rem; justify-self:center; color:light-dark(#19437a,#a6ceff) }
+    .status { font:600 1rem ui-monospace,monospace; color:var(--bs-primary-fg); letter-spacing:.06em }
+    .art { width:100%; max-width:24rem; justify-self:center; color:var(--bs-primary-fg-emphasis) }
     .actions,footer { display:flex; align-items:center; gap:1.4rem; flex-wrap:wrap }
-    .actions a { font-weight:600; color:light-dark(#1457b8,#9ac5ff) }
-    .actions .btn-solid { background:#1457b8; color:white }
-    .actions .btn-solid:hover { background:#0a418f }
+    .actions a { font-weight:600 }
+    .actions a:not(.btn-solid) { color:var(--bs-primary-fg) }
     footer { border-top:1px solid var(--bs-border-color); padding-top:1rem; font-size:.9rem; justify-content:space-between }
-    a:focus-visible { outline:3px solid currentColor; outline-offset:5px }
+    a:focus-visible { outline:3px solid var(--bs-primary-fg); outline-offset:5px }
     @media (max-width:44rem) {
       main { grid-template-columns:1fr; padding-block:1.5rem; gap:1rem }
       .art { grid-row:1; width:min(60%,14rem) }
