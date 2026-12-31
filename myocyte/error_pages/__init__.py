@@ -71,7 +71,12 @@ def page(key: str) -> str:
     title, message, icon = PAGES[key]
     code = "403" if key == "csrf" else key
     signin = key in {"401", "403", "csrf"}
+    outage = code.startswith("5")
     return Template((ROOT / "page.html").read_text(encoding="utf-8")).substitute(
+        help_url="https://status.bigcat-bioinformatics.org/target/toxtempassistant.html"
+        if outage
+        else "/about/",
+        help_label="Check service status" if outage else "About the project",
         css=(ROOT / "bootstrap.min.css").read_text(encoding="utf-8"),
         title=escape(title),
         message=escape(message),
