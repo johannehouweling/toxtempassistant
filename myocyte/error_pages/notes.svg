@@ -1,2 +1,2 @@
 <rect x="88" y="48" width="144" height="189" rx="14"/><rect x="128" y="34" width="64" height="32" rx="8" fill="#1fb6ae"/>
-<path d="M118 101h84m-84 32h65m-65 32h34"/><circle cx="211" cy="194" r="40" fill="#ffb44c"/><path d="M211 173v23m0 16v1" stroke="#172b4f"/>
+<path d="M118 101h84m-84 32h65m-65 32h34"/><circle cx="211" cy="194" r="40" fill="#ffb44c"/><path d="M211 173v23m0 16v1" stroke="var(--bs-blue-900)"/>
