@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.8.3 (2026-12-31)
+
+### Bug Fixes
+
+- **errors**: Use the Bootstrap clipboard-heart icon in the shared header
+  ([`f146190`](https://github.com/johannehouweling/toxtempassistant/commit/f14619065aefedd7d1ff97d827144153363db74d))
+
+
 ## v4.8.2 (2026-12-30)
 
 ### Bug Fixes
