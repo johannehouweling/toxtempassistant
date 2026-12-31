@@ -13,7 +13,8 @@ from toxtempass.tests.fixtures.factories import AdminFactory, PersonFactory
 def test_pages_are_standalone(key):
     doc = BeautifulSoup(page(key), "html.parser")
     assert doc.h1.text == PAGES[key][0]
-    assert doc.svg and doc.select_one("a.btn-solid")
+    assert doc.select_one("header svg.bi.bi-clipboard-heart")
+    assert doc.select_one("svg.art") and doc.select_one("a.btn-solid")
     assert not doc.select("link, script, [src], form")
     assert "noindex" in doc.select_one("meta[name=robots]")["content"]
     assert ".btn-solid" in doc.style.text
