@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.9.1 (2026-12-31)
+
+### Bug Fixes
+
+- **errors**: Link server errors to the ToxTempAssistant status page
+  ([`0170f26`](https://github.com/johannehouweling/toxtempassistant/commit/0170f267634d3d9d46720a1422d210ab7cca39cb))
+
+
 ## v4.9.0 (2026-12-31)
 
 ### Bug Fixes
