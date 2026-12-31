@@ -38,7 +38,7 @@ CONTEXT_URL = "https://w3id.org/ro/crate/1.3/context"
 
 
 @pytest.fixture
-def local_crate_context(monkeypatch):
+def local_crate_context(monkeypatch, tmp_path):
     """Replay the official CC0 context for both independent JSON-LD loaders."""
     # Refresh from CONTEXT_URL (Accept: application/ld+json) when upgrading the profile.
     data = (Path(__file__).parent / "fixtures" / "ro-crate-1.3.jsonld").read_bytes()
@@ -59,6 +59,11 @@ def local_crate_context(monkeypatch):
         response.raw = BytesIO(data)
         return response
 
+    # Reproduce a fresh CI runner even when the developer has a warm cache.
+    monkeypatch.setattr(
+        "rocrate_validator.models.settings.get_default_http_cache_path",
+        lambda: tmp_path / "http-cache",
+    )
     monkeypatch.setattr("rdflib.parser._urlopen", rdf_context)
     # HttpRequester normally forwards get() dynamically to its cached session.
     monkeypatch.setattr(HttpRequester, "get", validator_context, raising=False)
@@ -74,6 +79,8 @@ def validation_issues(crate: dict, severity: str = "REQUIRED") -> list[str]:
         {
             "rocrate_uri": ".",
             "profile_identifier": "ro-crate-1.3",
+            # Skip profile URL prefetch; the fixture serves the pinned context.
+            "offline": True,
             "requirement_severity": severity,
         },
     )
