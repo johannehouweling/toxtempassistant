@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v4.9.2 (2026-12-31)
+
+### Bug Fixes
+
+- **errors**: Use Bootstrap primary tokens instead of custom blues
+  ([`1bc0791`](https://github.com/johannehouweling/toxtempassistant/commit/1bc07919a105e7a8a2b5c82a091b4543b2d8f86d))
+
+### Continuous Integration
+
+- **errors**: Add manual Swarm preflight and independent error stack deployment
+  ([`182eaa3`](https://github.com/johannehouweling/toxtempassistant/commit/182eaa36e06b6d73063c0cc54fe5b515d0692588))
+
+
 ## v4.9.1 (2026-12-31)
 
 ### Bug Fixes
