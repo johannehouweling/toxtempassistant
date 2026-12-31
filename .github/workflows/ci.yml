@@ -53,12 +53,13 @@ jobs:
 
       - name: Validate independent Traefik error stack and static pages
         env:
-          ERROR_IMAGE: toxtempassistant-errors:ci
+          GIT_TAG: ci
         run: |
-          docker stack config -c myocyte/error_pages/stack.yml >/dev/null
-          docker build -t "$ERROR_IMAGE" -f myocyte/error_pages/Dockerfile .
-          docker run --rm --network none "$ERROR_IMAGE" nginx -t
-          docker run --rm --network none "$ERROR_IMAGE" sh -ec '
+          image=$(docker compose -f myocyte/error_pages/stack.yml config --images)
+          docker stack config -c myocyte/error_pages/stack.yml | grep -F "image: $image"
+          docker build -t "$image" -f myocyte/error_pages/Dockerfile .
+          docker run --rm --network none "$image" nginx -t
+          docker run --rm --network none "$image" sh -ec '
             for status in 502 503 504; do
               test -s "/srv/errors/toxtempassistant/$status.html"
             done'

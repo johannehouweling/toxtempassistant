@@ -134,7 +134,7 @@ on both routes before deploying. Leave entrypoint protections in place.
 
 ```bash
 # From the release checkout on the manager; use the published tag, not latest.
-export ERROR_IMAGE="ghcr.io/johannehouweling/toxtempassistant-errors:$(git describe --tags --exact-match)"
+export GIT_TAG="$(git describe --tags --exact-match --match 'v*')"
 docker stack config -c myocyte/error_pages/stack.yml
 docker stack deploy -c myocyte/error_pages/stack.yml tta-errors
 docker stack services tta-errors

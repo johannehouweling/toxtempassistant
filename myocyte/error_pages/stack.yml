@@ -1,7 +1,7 @@
 # Deploy independently of Django. Traefik v3 discovers service labels on core.
 services:
   static-errors:
-    image: ${ERROR_IMAGE:?Set ERROR_IMAGE to a published versioned image}
+    image: ghcr.io/johannehouweling/toxtempassistant-errors:${GIT_TAG:?Set GIT_TAG to a published release tag}
     networks: [core]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/toxtempassistant/503.html"]
