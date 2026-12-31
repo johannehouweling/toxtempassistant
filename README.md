@@ -132,6 +132,17 @@ entrypoint, `letsencrypt` resolver and `toxtempassistant` Traefik service match
 router-level middleware: mirror any additional cluster access/header policies
 on both routes before deploying. Leave entrypoint protections in place.
 
+**GitHub Actions option:** configure `TGX1_KNOWN_HOSTS` in the `tgx1-server`
+environment with the manager's independently verified public SSH known_hosts
+line (matching `TGX1_IP_ADDRESS`). The manual **Deploy error pages** workflow
+uses the existing deployment identity. Run from `main` with the published tag
+and **apply unchecked** first. It checks the manifest, manager, network, app
+labels and stack ownership, not dynamic file-provider routes or node pull access.
+After the operator checks above, rerun with **apply checked** outside an app
+rollout. This workflow is never triggered by ordinary releases.
+
+**Alternatively**, deploy directly from the manager:
+
 ```bash
 # From the release checkout on the manager; use the published tag, not latest.
 export GIT_TAG="$(git describe --tags --exact-match --match 'v*')"
