@@ -19,6 +19,9 @@ services:
         traefik.http.services.tta-static.loadbalancer.server.port: "8080"
         # More specific than the app's host-only router. Leave the original
         # router intact for APIs, downloads, AJAX and form submissions.
+        # Header, HeaderRegexp and PathRegexp require the v3 parser even on
+        # Traefik v3 installations retaining a v2 default for older apps.
+        traefik.http.routers.tta-browser.rulesyntax: v3
         traefik.http.routers.tta-browser.rule: &documents >-
           Host(`toxtempassistant.vhp4safety.nl`) && (Method(`GET`) || Method(`HEAD`)) &&
           Header(`Sec-Fetch-Dest`, `document`) && HeaderRegexp(`Accept`, `text/html`) &&
@@ -33,6 +36,7 @@ services:
         traefik.http.middlewares.tta-errors.errors.query: /toxtempassistant/{status}.html
         # If Django's Swarm service disappears, the browser router is invalid.
         # Keep this fallback below the ordinary Django host router.
+        traefik.http.routers.tta-unavailable.rulesyntax: v3
         traefik.http.routers.tta-unavailable.rule: *documents
         traefik.http.routers.tta-unavailable.priority: "1"
         traefik.http.routers.tta-unavailable.entrypoints: websecure

@@ -57,6 +57,10 @@ jobs:
         run: |
           image=$(docker compose -f myocyte/error_pages/stack.yml config --images)
           docker stack config -c myocyte/error_pages/stack.yml | grep -F "image: $image"
+          docker compose -f myocyte/error_pages/stack.yml config --format json | jq -e '
+            .services["static-errors"].deploy.labels |
+            .["traefik.http.routers.tta-browser.rulesyntax"] == "v3" and
+            .["traefik.http.routers.tta-unavailable.rulesyntax"] == "v3"'
           docker build -t "$image" -f myocyte/error_pages/Dockerfile .
           docker run --rm --network none "$image" nginx -t
           docker run --rm --network none "$image" sh -ec '
