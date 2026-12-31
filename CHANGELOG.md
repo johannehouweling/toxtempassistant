@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v4.9.3 (2026-12-31)
+
+### Bug Fixes
+
+- **errors**: Select v3 rule syntax for both Traefik outage routers
+  ([`a3ca6e6`](https://github.com/johannehouweling/toxtempassistant/commit/a3ca6e6b317e32f0ac7c021b3bed1dce9bdd4ae1))
+
+### Continuous Integration
+
+- Warn weekly about unavailable or changed RO-Crate contexts
+  ([`0815063`](https://github.com/johannehouweling/toxtempassistant/commit/08150631615ac9ad9698eb66b055224375898162))
+
+### Testing
+
+- **rocrate**: Disable validator prefetch and exercise a cold CI cache
+  ([`9674314`](https://github.com/johannehouweling/toxtempassistant/commit/967431418bd464a176447021af6a560b945ffaf0))
+
+- **rocrate**: Pin the official 1.3 context for offline CI validation
+  ([`ea8cf15`](https://github.com/johannehouweling/toxtempassistant/commit/ea8cf1529c4acfe249af82e2de67e4cc80bcf8a2))
+
+
 ## v4.9.2 (2026-12-31)
 
 ### Bug Fixes
