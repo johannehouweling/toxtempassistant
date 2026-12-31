@@ -18,6 +18,12 @@ def test_pages_are_standalone(key):
     assert not doc.select("link, script, [src], form")
     assert "noindex" in doc.select_one("meta[name=robots]")["content"]
     assert ".btn-solid" in doc.style.text
+    if key in {"500", "502", "503", "504"}:
+        link = doc.find("a", string="Check service status")
+        assert link["href"] == "https://status.bigcat-bioinformatics.org/target/toxtempassistant.html"
+        assert "noreferrer" in link["rel"]
+    else:
+        assert doc.find("a", string="About the project")["href"] == "/about/"
 
 
 @pytest.mark.parametrize("status", [400, 403, 404, 500])
