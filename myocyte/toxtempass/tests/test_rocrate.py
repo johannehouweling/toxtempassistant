@@ -1,12 +1,19 @@
 """The RO-Crate export, checked with the official validator (rocrate-validator)."""
 
 import json
+import socket
+from email.message import Message
+from io import BytesIO
+from pathlib import Path
+from urllib.response import addinfourl
 
 import pytest
 from django.test import RequestFactory
 from django.urls import reverse
 from rdflib import Graph
+from requests import Response
 from rocrate_validator import services
+from rocrate_validator.utils.http import HttpRequester
 
 from toxtempass import Config
 from toxtempass.export import (
@@ -27,6 +34,39 @@ from toxtempass.tests.test_mcp_preview import BASE, grant
 from toxtempass.views import create_questionset_from_json
 
 LANDING = "https://toxtemp.example/assay/1/answer/"
+CONTEXT_URL = "https://w3id.org/ro/crate/1.3/context"
+
+
+@pytest.fixture
+def local_crate_context(monkeypatch, tmp_path):
+    """Replay the official CC0 context for both independent JSON-LD loaders."""
+    # Refresh from CONTEXT_URL (Accept: application/ld+json) when upgrading the profile.
+    data = (Path(__file__).parent / "fixtures" / "ro-crate-1.3.jsonld").read_bytes()
+    assert json.loads(data)["@id"] == CONTEXT_URL
+
+    def rdf_context(request):
+        assert request.full_url == CONTEXT_URL
+        headers = Message()
+        headers["Content-Type"] = "application/ld+json"
+        return addinfourl(BytesIO(data), headers, CONTEXT_URL, 200)
+
+    def validator_context(self, url, **kwargs):
+        assert url == CONTEXT_URL
+        response = Response()
+        response.url = url
+        response.status_code = 200
+        response.headers["Content-Type"] = "application/ld+json"
+        response.raw = BytesIO(data)
+        return response
+
+    # Reproduce a fresh CI runner even when the developer has a warm cache.
+    monkeypatch.setattr(
+        "rocrate_validator.models.settings.get_default_http_cache_path",
+        lambda: tmp_path / "http-cache",
+    )
+    monkeypatch.setattr("rdflib.parser._urlopen", rdf_context)
+    # HttpRequester normally forwards get() dynamically to its cached session.
+    monkeypatch.setattr(HttpRequester, "get", validator_context, raising=False)
 
 
 def validation_issues(crate: dict, severity: str = "REQUIRED") -> list[str]:
@@ -39,6 +79,8 @@ def validation_issues(crate: dict, severity: str = "REQUIRED") -> list[str]:
         {
             "rocrate_uri": ".",
             "profile_identifier": "ro-crate-1.3",
+            # Skip profile URL prefetch; the fixture serves the pinned context.
+            "offline": True,
             "requirement_severity": severity,
         },
     )
@@ -102,10 +144,18 @@ def _crate(assay) -> dict:
 
 
 @pytest.mark.django_db
-def test_crate_passes_the_official_validator(toxtemp):
+def test_crate_passes_the_official_validator(toxtemp, local_crate_context, monkeypatch):
+    def offline(*args, **kwargs):
+        pytest.fail("RO-Crate validation must not require a network connection")
+
     crate = _crate(toxtemp["assay"])
+    monkeypatch.setattr(socket.socket, "connect", offline)
 
     assert validation_issues(crate) == []
+
+    # Confirm the validator still detects a missing required root property.
+    del _by_id(crate)["./"]["name"]
+    assert validation_issues(crate)
 
 
 @pytest.mark.django_db
@@ -175,7 +225,7 @@ def test_provenance_of_generated_answers(toxtemp):
 
 
 @pytest.mark.django_db
-def test_stored_source_files_are_referenced_by_checksum(toxtemp):
+def test_stored_source_files_are_referenced_by_checksum(toxtemp, local_crate_context):
     """A stored file is identified by its SHA-256, never included in the crate."""
     assay = toxtemp["assay"]
     answer = assay.answers.get(question=toxtemp["purpose"])
@@ -275,7 +325,7 @@ def test_people_in_author_order_never_by_email(toxtemp):
 
 
 @pytest.mark.django_db
-def test_question_set_without_numbers():
+def test_question_set_without_numbers(local_crate_context):
     question = QuestionFactory(subsection__section__question_set__label="unnumbered")
     assay = AssayFactory(question_set=question.subsection.section.question_set)
     AnswerFactory(assay=assay, question=question, answer_text="Yes.", accepted=True)
@@ -289,7 +339,7 @@ def test_question_set_without_numbers():
 
 
 @pytest.mark.django_db
-def test_download(toxtemp):
+def test_download(toxtemp, local_crate_context):
     assay = toxtemp["assay"]
     response = export_assay_to_file(RequestFactory().get("/"), assay, "rocrate")
     body = b"".join(response.streaming_content)
